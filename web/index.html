@@ -3,435 +3,1483 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>con-agua-wasm — Verified Lean 4 Proof Checker in Wasm64 (WebAssembly 3.0)</title>
-  <style>
-    :root {
-      --bg: #0b1020;
-      --panel: #131a2e;
-      --panel-2: #1a233d;
-      --border: #273355;
-      --text: #e6ecf8;
-      --muted: #93a4c8;
-      --accent: #60a5fa;
-      --ok: #22c55e;
-      --ok-bg: rgba(34, 197, 94, 0.12);
-      --rej: #ef4444;
-      --rej-bg: rgba(239, 68, 68, 0.12);
-      --dec: #f59e0b;
-      --dec-bg: rgba(245, 158, 11, 0.12);
-      --err: #a855f7;
-      --err-bg: rgba(168, 85, 247, 0.12);
-    }
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      line-height: 1.5;
-    }
-    .wrap {
-      max-width: 880px;
-      margin: 0 auto;
-      padding: 2rem 1.25rem 3.5rem;
-    }
-    header {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: space-between;
-      align-items: baseline;
-      gap: 0.75rem;
-      border-bottom: 1px solid var(--border);
-      padding-bottom: 1rem;
-      margin-bottom: 1.5rem;
-    }
-    h1 {
-      margin: 0;
-      font-size: 1.55rem;
-      letter-spacing: -0.02em;
-    }
-    .badge {
-      display: inline-block;
-      font-size: 0.75rem;
-      padding: 0.2rem 0.6rem;
-      border-radius: 999px;
-      background: var(--panel-2);
-      border: 1px solid var(--border);
-      color: var(--accent);
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    }
-    .subtitle {
-      color: var(--muted);
-      margin: 0.35rem 0 0;
-      font-size: 0.92rem;
-    }
-    .card {
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 1.25rem;
-      margin-bottom: 1.25rem;
-    }
-    .meta-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-      gap: 0.75rem;
-      font-size: 0.85rem;
-    }
-    .meta-item {
-      background: var(--panel-2);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 0.6rem 0.75rem;
-    }
-    .meta-label {
-      color: var(--muted);
-      font-size: 0.72rem;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-    }
-    .meta-val {
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      word-break: break-all;
-      margin-top: 0.2rem;
-    }
-    .tabs {
-      display: flex;
-      gap: 0.5rem;
-      margin-bottom: 1rem;
-    }
-    .tab {
-      background: var(--panel-2);
-      color: var(--muted);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 0.45rem 0.95rem;
-      cursor: pointer;
-      font-size: 0.88rem;
-      font-weight: 500;
-    }
-    .tab.active {
-      background: rgba(96, 165, 250, 0.16);
-      border-color: var(--accent);
-      color: var(--text);
-    }
-    .dropzone {
-      border: 2px dashed var(--border);
-      border-radius: 10px;
-      padding: 1.4rem;
-      text-align: center;
-      cursor: pointer;
-      background: rgba(255, 255, 255, 0.015);
-      transition: border-color 0.15s, background 0.15s;
-    }
-    .dropzone:hover, .dropzone.drag {
-      border-color: var(--accent);
-      background: rgba(96, 165, 250, 0.06);
-    }
-    .dropzone input[type="file"] { display: none; }
-    .compare-grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 1rem;
-    }
-    @media (max-width: 640px) {
-      .compare-grid { grid-template-columns: 1fr; }
-    }
-    textarea {
-      width: 100%;
-      min-height: 110px;
-      background: var(--bg);
-      color: var(--text);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 0.75rem;
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 0.8rem;
-      resize: vertical;
-      margin-top: 0.5rem;
-    }
-    .actions {
-      display: flex;
-      align-items: center;
-      gap: 0.75rem;
-      margin-top: 1rem;
-    }
-    button.primary {
-      background: var(--accent);
-      color: #071120;
-      border: none;
-      border-radius: 8px;
-      padding: 0.55rem 1.25rem;
-      font-weight: 600;
-      cursor: pointer;
-      font-size: 0.92rem;
-    }
-    button.primary:disabled {
-      opacity: 0.45;
-      cursor: not-allowed;
-    }
-    .verdict {
-      border-radius: 10px;
-      padding: 1rem 1.2rem;
-      border: 1px solid var(--border);
-      display: none;
-    }
-    .verdict.show { display: block; }
-    .verdict.accept { background: var(--ok-bg); border-color: var(--ok); }
-    .verdict.rejected { background: var(--rej-bg); border-color: var(--rej); }
-    .verdict.declined { background: var(--dec-bg); border-color: var(--dec); }
-    .verdict.error, .verdict.exhausted { background: var(--err-bg); border-color: var(--err); }
-    .verdict-title {
-      font-size: 1.15rem;
-      font-weight: 700;
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    }
-    .verdict.accept .verdict-title { color: var(--ok); }
-    .verdict.rejected .verdict-title { color: var(--rej); }
-    .verdict.declined .verdict-title { color: var(--dec); }
-    .verdict.error .verdict-title, .verdict.exhausted .verdict-title { color: var(--err); }
-    .verdict-meta {
-      margin-top: 0.5rem;
-      font-size: 0.82rem;
-      color: var(--muted);
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    }
-    details {
-      margin-top: 0.85rem;
-      font-size: 0.85rem;
-      color: var(--muted);
-    }
-    summary { cursor: pointer; color: var(--text); }
-    code {
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 0.82rem;
-      color: #c7d7f7;
-    }
-    .hidden { display: none; }
-  </style>
+  <title>con-agua-wasm — Formally Verified Wasm64 Proof Architecture</title>
+  <meta name="description" content="Interactive proof architecture explorer for con-agua-wasm: how a 1,073,073-byte Wasm64 Lean 4 proof checker is proved sound end-to-end inside Lean 4's kernel with 0 sorry and 3 standard axioms." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,500;0,6..72,600;1,6..72,400&display=swap" crossorigin="anonymous" />
+  <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
-  <div class="wrap">
-    <header>
-      <div>
-        <h1>con-agua-wasm</h1>
-        <p class="subtitle">Formally verified Lean 4 proof checker running client-side in Wasm64 (WebAssembly 3.0: memory64 + multi-memory, 16 GiB/memory)</p>
+  <nav class="site-nav" aria-label="Primary navigation">
+    <div class="site-nav-inner">
+      <a class="brand" href="./">
+        <span class="brand-name">con-agua-wasm</span>
+        <span class="brand-tag">Wasm64 Formal Verification</span>
+      </a>
+      <div class="nav-links">
+        <a class="nav-link active" href="#dag">Proof DAG</a>
+        <a class="nav-link" href="#protocol">Execution Protocol</a>
+        <a class="nav-link" href="#theorems">19 Theorems</a>
+        <a class="nav-link" href="#tcb">TCB Boundary</a>
+        <a class="nav-link" href="#audit">7 Audit Gates</a>
+        <a class="nav-link" href="https://github.com/FawadHa1der/con-leche-wasm" target="_blank" rel="noopener">GitHub</a>
+        <a class="nav-cta" href="./checker.html">Run Live Wasm64 Checker</a>
       </div>
-      <span class="badge" id="engineStatus">Loading Wasm64 checker.wasm...</span>
+    </div>
+  </nav>
+
+  <main class="page-wrap">
+    <!-- Hero & Soundness Thesis -->
+    <header class="hero" id="overview">
+      <p class="eyebrow">End-to-End Machine-Checked Soundness · WebAssembly 3.0 (memory64 + multi-memory)</p>
+      <h1>How <code>con-agua-wasm</code> Proves a 1.07&nbsp;MB Wasm64 Binary Sound</h1>
+      <p class="hero-lead">
+        <code>con-agua-wasm</code> compiles the verified Lean&nbsp;4 proof checker <code>ConAgua</code> directly to a
+        standalone <strong>1,073,073-byte Wasm64 binary</strong> (<code>checker.wasm</code>) with 208 isolated 64-bit
+        linear memories (16&nbsp;GiB/memory). Every step from the raw committed bytes up to set-theoretic model existence
+        in <code>ConLeche</code> is checked inside Lean&nbsp;4’s kernel—with zero <code>sorry</code>, zero custom axioms,
+        zero <code>native_decide</code>, and zero C, LLVM, or x86 compiler trust.
+      </p>
+
+      <div class="hero-statement">
+        <strong>End-to-End Soundness Theorem:</strong> Whenever the committed 1,073,073-byte Wasm64 binary
+        <code>checker.wasm</code> (SHA-256 <code>96a378d8…02</code>) accepts a Lean&nbsp;4 NDJSON proof export in any of
+        its four execution modes (sequential or parallel, single-file or <code>--compare</code>), Lean’s kernel proves
+        that the export parses cleanly under <code>ConLeche</code>, typechecks in the pure Lean&nbsp;4 kernel
+        specification, admits a set-theoretic model <code>ConLeche.IsModel V</code>, and
+        <strong>cannot contain a theorem of type <code>False</code></strong>.
+      </div>
+
+      <div class="ledger-strip" aria-label="Verification ledger">
+        <div class="ledger-cell">
+          <div class="ledger-label">Committed Binary</div>
+          <div class="ledger-value">1,073,073 B</div>
+          <div class="ledger-sub">SHA-256 <code>96a378d8…502</code></div>
+        </div>
+        <div class="ledger-cell">
+          <div class="ledger-label">Wasm64 Target</div>
+          <div class="ledger-value">208 mem64</div>
+          <div class="ledger-sub">16 GiB/mem · flag <code>0x05</code></div>
+        </div>
+        <div class="ledger-cell">
+          <div class="ledger-label">Guarded Theorems</div>
+          <div class="ledger-value">16 E2E + 3</div>
+          <div class="ledger-sub">All 4 modes + decode + validate</div>
+        </div>
+        <div class="ledger-cell">
+          <div class="ledger-label">Proof Shortcuts</div>
+          <div class="ledger-value">0 / 25,127 LOC</div>
+          <div class="ledger-sub">0 sorry · 0 admit · 0 native_decide</div>
+        </div>
+        <div class="ledger-cell">
+          <div class="ledger-label">Lean Kernel Axioms</div>
+          <div class="ledger-value">3 Standard</div>
+          <div class="ledger-sub">propext · choice · Quot.sound</div>
+        </div>
+        <div class="ledger-cell">
+          <div class="ledger-label">Empirical Suite</div>
+          <div class="ledger-value">691 / 691</div>
+          <div class="ledger-sub">Seq + <code>--jobs=4</code> · 0 diff</div>
+        </div>
+      </div>
     </header>
 
-    <section class="card">
-      <div class="meta-grid">
-        <div class="meta-item">
-          <div class="meta-label">Binary Size</div>
-          <div class="meta-val" id="wasmSize">—</div>
+    <!-- Section 1: Interactive 6-Tier Proof Architecture DAG + Inspector -->
+    <section class="section-block" id="dag" aria-labelledby="dagHeading">
+      <div class="section-header">
+        <div>
+          <div class="section-kicker">Section 01 · High-Level Overview &amp; Interactive Drill-Down</div>
+          <h2 id="dagHeading">Six-Tier Proof Architecture DAG</h2>
+          <p class="section-desc">
+            Start with the big picture below—from the committed <code>checker.wasm</code> bytes at the top to the
+            16 end-to-end soundness and verdict theorems at the bottom—then <strong>click any node</strong> to inspect
+            its Lean signature, proof construction strategy, dependencies, and exact GitHub source lines.
+          </p>
         </div>
-        <div class="meta-item">
-          <div class="meta-label">Pins Table</div>
-          <div class="meta-val" id="pinsSize">—</div>
+        <div class="pill-bar" role="group" aria-label="Proof path filters">
+          <button class="pill-btn active" type="button" data-filter="all">Full Architecture</button>
+          <button class="pill-btn verified-pill" type="button" data-filter="verified">Kernel-Verified Only</button>
+          <button class="pill-btn tcb-pill" type="button" data-filter="tcb">Minimal TCB</button>
+          <button class="pill-btn" type="button" data-filter="trace-accept">Trace: Accept &rarr; &not;False</button>
+          <button class="pill-btn" type="button" data-filter="trace-compare">Trace: Parallel --compare</button>
+          <button class="pill-btn" type="button" data-filter="trace-validate">Trace: Static Validation</button>
         </div>
-        <div class="meta-item">
-          <div class="meta-label">checker.wasm SHA-256</div>
-          <div class="meta-val" id="wasmHash">—</div>
+      </div>
+
+      <div class="dag-workspace">
+        <div class="dag-canvas-card">
+          <div class="dag-legend">
+            <div class="legend-items">
+              <span class="legend-item"><span class="legend-swatch swatch-artifact"></span>Binary Artifact</span>
+              <span class="legend-item"><span class="legend-swatch swatch-verified"></span>Kernel-Verified Proof</span>
+              <span class="legend-item"><span class="legend-swatch swatch-tcb"></span>Minimal TCB Spec</span>
+            </div>
+            <span id="dagStatusHint">Click a node to inspect &middot; arrows show logical dependency</span>
+          </div>
+
+          <div class="dag-svg-wrap">
+            <svg id="proofDagSvg" class="dag-svg" viewBox="0 0 780 748" role="img" aria-label="Interactive six-tier proof dependency graph for con-agua-wasm">
+              <defs>
+                <marker id="arrow-muted" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#a59d8d" />
+                </marker>
+                <marker id="arrow-verified" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+                  <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#0d684c" />
+                </marker>
+                <marker id="arrow-tcb" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+                  <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#965208" />
+                </marker>
+              </defs>
+
+              <!-- Tier bands -->
+              <g id="tierBands" aria-hidden="true">
+                <rect x="8" y="8" width="764" height="94" rx="8" fill="#f8f6f1" stroke="#ece6da" />
+                <text x="20" y="25" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="600" fill="#687182" letter-spacing="0.06em">TIER 1 · COMMITTED EXECUTABLE ARTIFACT</text>
+
+                <rect x="8" y="114" width="764" height="106" rx="8" fill="#fbfaf7" stroke="#ece6da" />
+                <text x="20" y="131" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="600" fill="#687182" letter-spacing="0.06em">TIER 2 · BINARY DECODE EQUIVALENCE &amp; IN-LEAN STATIC VALIDATION</text>
+
+                <rect x="8" y="232" width="764" height="114" rx="8" fill="#f8f6f1" stroke="#ece6da" />
+                <text x="20" y="249" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="600" fill="#687182" letter-spacing="0.06em">TIER 3 · WASM64 FORMAL CORE (TCB) &amp; VERIFIED L &rarr; WASM64 COMPILER</text>
+
+                <rect x="8" y="358" width="764" height="114" rx="8" fill="#fbfaf7" stroke="#ece6da" />
+                <text x="20" y="375" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="600" fill="#687182" letter-spacing="0.06em">TIER 4 · BACKWARD SIMULATION (EXPRESSIONS, STATEMENTS &amp; ALL 5 DRIVERS)</text>
+
+                <rect x="8" y="484" width="764" height="114" rx="8" fill="#f8f6f1" stroke="#ece6da" />
+                <text x="20" y="501" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="600" fill="#687182" letter-spacing="0.06em">TIER 5 · UPSTREAM CONAGUA IR REFINEMENT &amp; CONLECHE SET-THEORETIC KERNEL</text>
+
+                <rect x="8" y="610" width="764" height="128" rx="8" fill="#eef6f2" stroke="#c3e0d3" />
+                <text x="20" y="627" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="600" fill="#0d684c" letter-spacing="0.06em">TIER 6 · END-TO-END THEOREMS ON COMMITTED WASM64 BYTES (19 #guard_msgs AXIOM GUARDS)</text>
+              </g>
+
+              <!-- Edges and nodes populated cleanly by script below -->
+              <g id="dagEdges"></g>
+              <g id="dagNodes"></g>
+            </svg>
+          </div>
+        </div>
+
+        <!-- Sticky Drill-Down Inspector -->
+        <aside class="inspector-card" id="inspectorPanel" aria-live="polite" aria-label="Selected proof node details">
+          <!-- Populated dynamically on load & click -->
+        </aside>
+      </div>
+    </section>
+
+    <!-- Section 2: Interactive 4-Mode Execution Protocol Stepper -->
+    <section class="section-block" id="protocol" aria-labelledby="protocolHeading">
+      <div class="section-header">
+        <div>
+          <div class="section-kicker">Section 02 · How Memory Isolation &amp; Parallelism Work</div>
+          <h2 id="protocolHeading">Four-Mode Verified Execution Protocol</h2>
+          <p class="section-desc">
+            Inspect how <code>checker.wasm</code> executes each of its four formally verified modes—including the
+            in-Wasm read-only freeze global (<code>gFrozenRO</code>) and the two-phase <code>--compare</code> worker
+            buffer handoff (<code>gBufPhase</code>)—and which exact Lean theorem certifies every transition.
+          </p>
+        </div>
+      </div>
+
+      <div class="protocol-card">
+        <div class="mode-tabs" role="tablist" aria-label="Execution modes" id="modeTabs">
+          <button class="mode-tab active" type="button" role="tab" aria-selected="true" data-mode="single">
+            1. Single Sequential (<code>ca_start</code>)
+          </button>
+          <button class="mode-tab" type="button" role="tab" aria-selected="false" data-mode="compare">
+            2. Compare Sequential (<code>ca_start_c</code>)
+          </button>
+          <button class="mode-tab" type="button" role="tab" aria-selected="false" data-mode="threads">
+            3. Single Parallel (<code>ca_start_a</code> + <code>ca_check_b</code>)
+          </button>
+          <button class="mode-tab" type="button" role="tab" aria-selected="false" data-mode="compare_threads">
+            4. Compare Parallel (<code>ca_start_ac</code> + 2-phase <code>ca_check_b</code>)
+          </button>
+        </div>
+
+        <div class="stepper-layout">
+          <div class="step-list" id="stepList" role="tablist" aria-label="Protocol steps"></div>
+          <div class="step-detail" id="stepDetail"></div>
         </div>
       </div>
     </section>
 
-    <section class="card">
-      <div class="tabs">
-        <button class="tab active" id="tabSingle" type="button">Single File (ca_start)</button>
-        <button class="tab" id="tabCompare" type="button">Compare Challenge / Solution (ca_start_c)</button>
-      </div>
-
-      <div id="paneSingle">
-        <label class="dropzone" id="dropSingle">
-          <input type="file" id="fileSingle" accept=".ndjson,.json,.gz" />
-          <div id="labelSingle">Drop a <code>.ndjson</code> or <code>.ndjson.gz</code> export here, or click to select</div>
-        </label>
-        <details>
-          <summary>Or paste raw NDJSON text</summary>
-          <textarea id="pasteSingle" placeholder='{"kind":"..."}'></textarea>
-        </details>
-      </div>
-
-      <div id="paneCompare" class="hidden">
-        <div class="compare-grid">
-          <label class="dropzone" id="dropChal">
-            <input type="file" id="fileChal" accept=".ndjson,.json,.gz" />
-            <div id="labelChal"><strong>Challenge</strong><br/>Drop or select <code>.ndjson[.gz]</code></div>
-          </label>
-          <label class="dropzone" id="dropSol">
-            <input type="file" id="fileSol" accept=".ndjson,.json,.gz" />
-            <div id="labelSol"><strong>Solution</strong><br/>Drop or select <code>.ndjson[.gz]</code></div>
-          </label>
+    <!-- Section 3: Complete 19-Theorem Verification Matrix -->
+    <section class="section-block" id="theorems" aria-labelledby="theoremsHeading">
+      <div class="section-header">
+        <div>
+          <div class="section-kicker">Section 03 · Machine-Checked Verification Ledger</div>
+          <h2 id="theoremsHeading">All 19 Guarded Top-Level Theorems</h2>
+          <p class="section-desc">
+            Every theorem below is stated directly on the committed 1,073,073-byte Wasm64 binary
+            <code>checkerWasmBytes</code> (or <code>checkerModule</code>) and protected at build time by
+            <code>#guard_msgs in #print axioms</code> asserting strictly <code>[propext, Classical.choice, Quot.sound]</code>.
+          </p>
+        </div>
+        <div class="pill-bar" role="group" aria-label="Theorem category filter" id="theoremFilters">
+          <button class="pill-btn active" type="button" data-cat="all">All (19)</button>
+          <button class="pill-btn" type="button" data-cat="binary">Binary &amp; Validation (3)</button>
+          <button class="pill-btn" type="button" data-cat="single">Single Seq (4)</button>
+          <button class="pill-btn" type="button" data-cat="compare">Compare Seq (4)</button>
+          <button class="pill-btn" type="button" data-cat="threads">Single Parallel (4)</button>
+          <button class="pill-btn" type="button" data-cat="compare_threads">Compare Parallel (4)</button>
         </div>
       </div>
 
-      <div class="actions">
-        <button class="primary" id="runBtn" type="button" disabled>Verify Proof</button>
-        <span id="runHint" style="color: var(--muted); font-size: 0.85rem;"></span>
+      <div class="table-wrap">
+        <table class="theorem-table">
+          <thead>
+            <tr>
+              <th>Theorem</th>
+              <th>Mode / Entrypoint</th>
+              <th>Formal Guarantee</th>
+              <th>Axioms</th>
+              <th>Source</th>
+            </tr>
+          </thead>
+          <tbody id="theoremTableBody"></tbody>
+        </table>
       </div>
     </section>
 
-    <section class="verdict" id="verdictBox">
-      <div class="verdict-title" id="verdictTitle"></div>
-      <div id="verdictDetail" style="margin-top: 0.3rem;"></div>
-      <div class="verdict-meta" id="verdictMeta"></div>
+    <!-- Section 4: Transparent TCB vs Kernel-Verified Comparison -->
+    <section class="section-block" id="tcb" aria-labelledby="tcbHeading">
+      <div class="section-header">
+        <div>
+          <div class="section-kicker">Section 04 · Trust Boundary Transparency</div>
+          <h2 id="tcbHeading">What You Trust vs. What Lean’s Kernel Proves</h2>
+          <p class="section-desc">
+            Soundness claims are only as honest as their Trusted Computing Base. Here is the exact boundary between
+            the compact specifications you must audit and the 25,000+ lines of proof discharged automatically by Lean’s kernel.
+          </p>
+        </div>
+      </div>
+
+      <div class="two-col">
+        <div class="audit-panel">
+          <div style="margin-bottom: 0.65rem;">
+            <span class="trust-tag trust-tcb">Minimal TCB &middot; Must Be Audited</span>
+          </div>
+          <h3>What Remains in the Trusted Computing Base</h3>
+          <ul class="audit-list">
+            <li>
+              <strong>Lean&nbsp;4 Kernel &amp; 3 Standard Axioms:</strong> Only <code>propext</code>,
+              <code>Classical.choice</code>, and <code>Quot.sound</code>—enforced on all 19 top-level theorems by
+              <code>#guard_msgs in #print axioms</code>.
+            </li>
+            <li>
+              <strong>Formal Wasm64 Semantics &amp; Binary Decoder (~1,585 LOC):</strong>
+              <a href="https://github.com/FawadHa1der/con-leche-wasm/blob/main/ConAguaWasm/Wasm/Syntax.lean" target="_blank" rel="noopener"><code>Syntax.lean</code></a>,
+              <a href="https://github.com/FawadHa1der/con-leche-wasm/blob/main/ConAguaWasm/Wasm/Semantics.lean" target="_blank" rel="noopener"><code>Semantics.lean</code></a>, and
+              <a href="https://github.com/FawadHa1der/con-leche-wasm/blob/main/ConAguaWasm/Wasm/Decode.lean" target="_blank" rel="noopener"><code>Decode.lean</code></a>
+              define the 62-instruction Wasm&nbsp;3.0 subset (<code>memory64</code> + <code>multi-memory</code>).
+              Cross-validated empirically against V8 and <code>wasm-validate</code> on 18 differential fixtures and 691 E2E proofs.
+            </li>
+            <li>
+              <strong><code>ConLeche</code> Logical &amp; Set-Theoretic Specification:</strong>
+              The definition of Lean&nbsp;4’s type theory, NDJSON parser <code>parseChunks</code>, and set-theoretic
+              soundness model <code>ConLeche.IsModel V</code>.
+            </li>
+            <li>
+              <strong>Wasm64 Runtime &amp; Thin Host Shim:</strong>
+              V8 (Node.js &ge; 22) or a WebAssembly&nbsp;3.0 browser executing <code>checker.wasm</code>, plus the
+              host I/O glue (~250 LOC in <a href="https://github.com/FawadHa1der/con-leche-wasm/blob/main/bin/con-agua-wasm.mjs" target="_blank" rel="noopener"><code>bin/con-agua-wasm.mjs</code></a>
+              or <a href="https://github.com/FawadHa1der/con-leche-wasm/blob/main/web/checker.mjs" target="_blank" rel="noopener"><code>web/checker.mjs</code></a>)
+              that copies raw input bytes into <code>mem_in</code>/<code>mem_sol</code>/<code>mem_pb</code> and reads the exit status.
+            </li>
+          </ul>
+        </div>
+
+        <div class="audit-panel">
+          <div style="margin-bottom: 0.65rem;">
+            <span class="trust-tag trust-verified">Eliminated from TCB &middot; Kernel-Verified</span>
+          </div>
+          <h3>What You Do <em>Not</em> Need to Trust</h3>
+          <ul class="audit-list">
+            <li>
+              <strong>Zero C Compiler, LLVM, or x86-64 Toolchain Trust:</strong>
+              Unlike native builds, <code>con-agua-wasm</code> never invokes GCC, Clang, LLVM, or <code>Kraken.X64</code>.
+              Every parallel and sequential proof is 100% independent of x86 machine semantics.
+            </li>
+            <li>
+              <strong>Zero Compiler or Driver Translation Bugs:</strong>
+              Every expression, statement, loop, demand-grown 64-bit memory helper, and all 5 exported drivers
+              (<code>ca_start</code>, <code>ca_start_c</code>, <code>ca_start_a</code>, <code>ca_start_ac</code>,
+              <code>ca_check_b</code>) are proved sound by backward simulation against <code>L</code>.
+            </li>
+            <li>
+              <strong>Zero Binary Emission Drift:</strong>
+              <code>checkerWasm_decode</code> proves inside Lean’s kernel (via <code>Wasm.Roundtrip</code> + 18 parallel
+              <code>rfl</code> shards) that the literal committed <code>checker.wasm</code> file decodes to
+              <code>checkerModule</code>—not merely that an abstract encoder exists.
+            </li>
+            <li>
+              <strong>Zero Wasm Type or Index Malformedness:</strong>
+              <code>checkerWasm_valid</code> proves via the pure in-Lean static validator
+              <a href="https://github.com/FawadHa1der/con-leche-wasm/blob/main/ConAguaWasm/Wasm/Validate.lean" target="_blank" rel="noopener"><code>Wasm.Validate</code></a>
+              that every instruction stack effect, <code>memory64</code> index type, and global/memory index in
+              <code>checker.wasm</code> is statically valid.
+            </li>
+            <li>
+              <strong>Zero Parallel Worker Data-Corruption Assumptions:</strong>
+              Workers do not rely on OS <code>mprotect</code>; an in-Wasm read-only guard (<code>gFrozenRO</code>)
+              traps any write to frozen Phase&nbsp;A arenas, and <code>WorkerInv2</code> verifies exact two-phase
+              <code>--compare</code> buffer isolation.
+            </li>
+          </ul>
+        </div>
+      </div>
     </section>
 
-    <section class="card" style="font-size: 0.86rem; color: var(--muted);">
-      <strong style="color: var(--text);">Formal Verification Guarantee</strong>
-      <p style="margin: 0.45rem 0 0;">
-        <code>checker.wasm</code> is compiled from <code>ConAgua</code>'s L IR by a formally verified
-        L &rarr; Wasm64 (WebAssembly 3.0 <code>memory64</code> + <code>multi-memory</code>, 208
-        64-bit linear memories, 16 GiB/memory) compiler inside Lean 4. Lean's kernel directly verifies
-        <code>Wasm.decodeModuleBytes checkerWasmBytes = some checkerModule</code> (zero
-        <code>sorry</code>, zero <code>native_decide</code>, axioms strictly
-        <code>[propext, Classical.choice, Quot.sound]</code>): if <code>ca_start</code> or
-        <code>ca_start_c</code> returns <code>status = 0</code> and <code>ACCEPT</code>, the checked
-        declarations satisfy <code>ConLeche.IsModel</code> and cannot declare a theorem of type
-        <code>False</code>. Everything executes locally in your browser with zero server calls.
-      </p>
+    <!-- Section 5: 7 Independent Verification & Audit Gates -->
+    <section class="section-block" id="audit" aria-labelledby="auditHeading">
+      <div class="section-header">
+        <div>
+          <div class="section-kicker">Section 05 · Reproducible Verification Pipeline</div>
+          <h2 id="auditHeading">Seven Independent Audit Gates</h2>
+          <p class="section-desc">
+            Running <code>bash scripts/audit.sh</code> reproduces every formal and empirical check from scratch.
+            View <a href="https://github.com/FawadHa1der/con-leche-wasm/blob/main/scripts/audit.sh" target="_blank" rel="noopener"><code>scripts/audit.sh</code></a>
+            or <a href="https://github.com/FawadHa1der/con-leche-wasm/blob/main/DESIGN.md" target="_blank" rel="noopener"><code>DESIGN.md</code></a>.
+          </p>
+        </div>
+      </div>
+
+      <div class="gates-grid">
+        <article class="gate-card">
+          <div class="gate-head">
+            <span class="gate-num">GATE 1 / 7</span>
+            <span class="gate-pass">PASS</span>
+          </div>
+          <h3 class="gate-title">Zero Proof Shortcuts</h3>
+          <p class="gate-desc">
+            Comment- and string-aware AST scan confirms <code>0</code> occurrences of <code>sorry</code>,
+            <code>admit</code>, custom <code>axiom</code>, or <code>native_decide</code> across all 55 Lean files.
+          </p>
+        </article>
+
+        <article class="gate-card">
+          <div class="gate-head">
+            <span class="gate-num">GATE 2 / 7</span>
+            <span class="gate-pass">PASS</span>
+          </div>
+          <h3 class="gate-title">Full Kernel Build &amp; 19 Axiom Guards</h3>
+          <p class="gate-desc">
+            <code>lake build</code> builds all 4,740 jobs with 0 errors and 0 warnings in <code>ConAguaWasm/</code>,
+            enforcing all 19 <code>#guard_msgs in #print axioms</code> checks.
+          </p>
+        </article>
+
+        <article class="gate-card">
+          <div class="gate-head">
+            <span class="gate-num">GATE 3 / 7</span>
+            <span class="gate-pass">PASS</span>
+          </div>
+          <h3 class="gate-title">Bit-for-Bit Reproducible Binary</h3>
+          <p class="gate-desc">
+            <code>lake exe emit-wasm</code> re-emits <code>checker.wasm</code> from verified Lean source and verifies
+            exact byte-for-byte identity (<code>1,073,073</code> bytes) via <code>cmp -s</code>.
+          </p>
+        </article>
+
+        <article class="gate-card">
+          <div class="gate-head">
+            <span class="gate-num">GATE 4 / 7</span>
+            <span class="gate-pass">PASS</span>
+          </div>
+          <h3 class="gate-title">Dual Wasm64 Validators &amp; Site Bundle</h3>
+          <p class="gate-desc">
+            Checks <code>wasm-validate --enable-memory64 --enable-multi-memory</code>, V8 <code>WebAssembly.validate</code>,
+            208/208 <code>0x05</code> memory64 headers, <code>i64.const 0</code> ROM, CLI/browser JS &amp; <code>dist/</code>.
+          </p>
+        </article>
+
+        <article class="gate-card">
+          <div class="gate-head">
+            <span class="gate-num">GATE 5 / 7</span>
+            <span class="gate-pass">PASS</span>
+          </div>
+          <h3 class="gate-title">18/18 Differential Semantics Suite</h3>
+          <p class="gate-desc">
+            <a href="https://github.com/FawadHa1der/con-leche-wasm/blob/main/ConAguaWasm/Test/DiffEmit.lean" target="_blank" rel="noopener"><code>DiffEmit.lean</code></a>
+            + <a href="https://github.com/FawadHa1der/con-leche-wasm/blob/main/tests/diff_wasm.mjs" target="_blank" rel="noopener"><code>diff_wasm.mjs</code></a>
+            confirm <code>L.run == Wasm.runModuleBytes == V8</code> across 18 Wasm64 multi-memory programs.
+          </p>
+        </article>
+
+        <article class="gate-card">
+          <div class="gate-head">
+            <span class="gate-num">GATE 6 / 7</span>
+            <span class="gate-pass">PASS</span>
+          </div>
+          <h3 class="gate-title">ConAgua Corner Fixtures &amp; D60</h3>
+          <p class="gate-desc">
+            9/9 corner tests agree in both sequential and <code>--jobs=4</code> modes, including 200k-frame deep recursion
+            fallback and upstream D60 (<code>natval_escaped_digits</code>).
+          </p>
+        </article>
+
+        <article class="gate-card">
+          <div class="gate-head">
+            <span class="gate-num">GATE 7 / 7</span>
+            <span class="gate-pass">PASS</span>
+          </div>
+          <h3 class="gate-title">691 / 691 Full con-leche E2E Suite</h3>
+          <p class="gate-desc">
+            All 691 single-file and <code>--compare</code> Lean&nbsp;4 exports match <code>con-leche</code> in both
+            sequential and <code>--jobs=4</code> parallel modes: 0 UNSOUND, 0 INCOMPLETE, 0 CRASH.
+          </p>
+        </article>
+      </div>
     </section>
-  </div>
 
-  <script type="module">
-    import { ConAguaWasmChecker, maybeGunzip } from './checker.mjs';
+    <footer class="site-footer">
+      <div>
+        <strong>con-agua-wasm</strong> &middot; Committed <code>checker.wasm</code> SHA-256:
+        <code>96a378d8b099c5dfc088193e74411781dbc1591a00759002767bd93e0582c502</code>
+      </div>
+      <div>
+        <a href="./checker.html">Run Live Wasm64 Checker</a> &middot;
+        <a href="https://github.com/FawadHa1der/con-leche-wasm/blob/main/DESIGN.md" target="_blank" rel="noopener">Architecture Design</a> &middot;
+        <a href="https://github.com/FawadHa1der/con-leche-wasm" target="_blank" rel="noopener">GitHub Repository</a>
+      </div>
+    </footer>
+  </main>
 
-    const statusEl = document.getElementById('engineStatus');
-    const wasmSizeEl = document.getElementById('wasmSize');
-    const pinsSizeEl = document.getElementById('pinsSize');
-    const wasmHashEl = document.getElementById('wasmHash');
-    const runBtn = document.getElementById('runBtn');
-    const runHint = document.getElementById('runHint');
-    const verdictBox = document.getElementById('verdictBox');
-    const verdictTitle = document.getElementById('verdictTitle');
-    const verdictDetail = document.getElementById('verdictDetail');
-    const verdictMeta = document.getElementById('verdictMeta');
+  <script>
+    const REPO = 'https://github.com/FawadHa1der/con-leche-wasm/blob/main/';
 
-    const tabSingle = document.getElementById('tabSingle');
-    const tabCompare = document.getElementById('tabCompare');
-    const paneSingle = document.getElementById('paneSingle');
-    const paneCompare = document.getElementById('paneCompare');
+    // =========================================================================
+    // 1. SIX-TIER PROOF ARCHITECTURE DAG DATA (100% VERIFIED GITHUB #L LINKS)
+    // =========================================================================
+    const NODES = [
+      // Tier 1
+      {
+        id: 'binary',
+        tier: 'Tier 1 · Committed Binary Artifact',
+        trust: 'artifact',
+        trustLabel: 'Binary Artifact',
+        x: 245, y: 36, w: 290, h: 56,
+        title: 'checker.wasm',
+        shortSub: '1,073,073 B · 208 mem64 · 4,272 fns',
+        subtitle: 'checker.wasm · SHA-256 96a378d8…502',
+        role: 'The literal WebAssembly 3.0 (memory64 + multi-memory) binary committed to the repository and executed by Node.js and browsers. Contains 208 64-bit linear memories (flag 0x05, 16 GiB/memory), 234 globals, 4,272 functions, and an i64.const 0 active ROM segment.',
+        construction: 'Emitted deterministically by lake exe emit-wasm from Wasm.encodeModuleBytes checkerModule. Rather than leaving a gap between Lean definitions and the file on disk, CheckerWasmFile.lean embeds the committed bytes via include_bytes and CheckerWasm.lean proves byte-for-byte equality inside Lean’s kernel.',
+        signature: '-- Binary facts verified by scripts/audit.sh + CheckerWasm.lean\nSize:    1,073,073 bytes\nSHA-256: 96a378d8b099c5dfc088193e74411781dbc1591a00759002767bd93e0582c502\nExports: mem_in, mem_pb, mem_sol, mem_out, mem_buf, status,\n         ca_start, ca_start_c, ca_start_a, ca_start_ac, ca_check_b',
+        axioms: 'Executed by host Wasm64 engine (V8 / browser); bridged into Lean by checkerWasm_decode',
+        links: [
+          { path: 'checker.wasm', note: 'Committed Wasm64 binary' },
+          { path: 'ConAguaWasm/Emit/Main.lean#L12', note: 'Deterministic emitter' },
+          { path: 'ConAguaWasm/Bridge/CheckerWasmFile.lean#L1', note: 'include_bytes embedding' }
+        ]
+      },
 
-    let checker = null;
-    let mode = 'single';
-    let singleBytes = null;
-    let chalBytes = null;
-    let solBytes = null;
+      // Tier 2
+      {
+        id: 'decode_bridge',
+        tier: 'Tier 2 · Binary Decode Bridge',
+        trust: 'verified',
+        trustLabel: 'Kernel-Verified',
+        x: 24, y: 144, w: 232, h: 64,
+        title: 'Split Binary Decode Proof',
+        shortSub: 'CheckerWasm + 18 rfl shards',
+        subtitle: 'ConAguaWasm/Bridge/CheckerWasm.lean · EncodeSplit.lean · Part0..17',
+        role: 'Proves directly in Lean’s kernel that the committed 1,073,073-byte checker.wasm equals Wasm.encodeModuleBytes checkerModule and decodes back to checkerModule via Wasm.decodeModuleBytes.',
+        construction: 'To avoid O(N²) kernel reduction on a 1.07 MB ByteArray without ever touching native_decide, EncodeSplit.lean splits module encoding across function chunks. Meta.lean generates 18 parallel kernel-checked shards (CheckerWasmPart0..17) plus CheckerWasmHeader, each proved by pure rfl, then combined with BinWfProof + Roundtrip.',
+        signature: 'theorem checkerWasmBytes_eq :\n  checkerWasmBytes = Wasm.encodeModuleBytes checkerModule\n\ntheorem checkerWasm_decode :\n  Wasm.decodeModuleBytes checkerWasmBytes = some checkerModule',
+        axioms: '[propext, Classical.choice, Quot.sound] (#guard_msgs)',
+        links: [
+          { path: 'ConAguaWasm/Bridge/CheckerWasm.lean#L76', note: 'checkerWasmBytes_eq' },
+          { path: 'ConAguaWasm/Bridge/CheckerWasm.lean#L95', note: 'checkerWasm_decode' },
+          { path: 'ConAguaWasm/Bridge/EncodeSplit.lean#L57', note: 'Split encoding lemma' },
+          { path: 'ConAguaWasm/Compiler/BinWfProof.lean#L967', note: 'Binary well-formedness' }
+        ]
+      },
+      {
+        id: 'roundtrip',
+        tier: 'Tier 2 · Binary Codec Proof',
+        trust: 'verified',
+        trustLabel: 'Kernel-Verified',
+        x: 274, y: 144, w: 232, h: 64,
+        title: 'Encoder / Decoder Roundtrip',
+        shortSub: 'Wasm.Encode · Wasm.Roundtrip',
+        subtitle: 'ConAguaWasm/Wasm/Encode.lean (234 LOC) · Roundtrip.lean (796 LOC)',
+        role: 'Proves that for every binary-well-formed Wasm64 Module m, encoding m to Wasm 3.0 bytes and decoding with decodeModuleBytes recovers exactly some m.',
+        construction: 'Proves exact inverse lemmas bottom-up across ULEB128/SLEB128 (32- and 64-bit), memory64 limits (flags 0x04/0x05), multi-memory MemArg (bit 0x40), all 62 Wasm instructions, nested blocks/loops/ifs, active data segments (i64.const 0), and all optional module sections.',
+        signature: 'theorem decodeModuleBytes_encodeModuleBytes\n  (m : Module) (hwf : m.BinWf) :\n  decodeModuleBytes (encodeModuleBytes m) = some m',
+        axioms: '[propext, Classical.choice, Quot.sound]',
+        links: [
+          { path: 'ConAguaWasm/Wasm/Roundtrip.lean#L792', note: 'decodeModuleBytes_encodeModuleBytes' },
+          { path: 'ConAguaWasm/Wasm/Roundtrip.lean#L680', note: 'decodeModule_encodeModule' },
+          { path: 'ConAguaWasm/Wasm/Encode.lean#L220', note: 'encodeModule / encodeModuleBytes' }
+        ]
+      },
+      {
+        id: 'validate',
+        tier: 'Tier 2 · Static Type Validation',
+        trust: 'verified',
+        trustLabel: 'Kernel-Verified',
+        x: 524, y: 144, w: 232, h: 64,
+        title: 'Wasm 3.0 Static Validator',
+        shortSub: 'Wasm.Validate · ValidateProof',
+        subtitle: 'ConAguaWasm/Wasm/Validate.lean (398 LOC) · ValidateProof.lean (1,756 LOC)',
+        role: 'Pure in-Lean WebAssembly 3.0 (memory64 + multi-memory) static type & index validator, proved true symbolically for every compiled checker module and instantiated on checker.wasm.',
+        construction: 'validateModule verifies section indices, memory64 limits, active data segment offset types, export bounds, and polymorphic operand-stack typing (including unreachable polymorphism) for all 62 instructions. ValidateProof.lean discharges validateModule_compileCheckerModule parametrically over ProgWasmWf & DriverCfgWf.',
+        signature: 'theorem validateModule_compileCheckerModule\n  (hp : ProgWasmWf tab fnTree p)\n  (hcfg : DriverCfgWf tab fnTree p cfg) (hnres : 1 ≤ tab.nres) :\n  validateModule (compileCheckerModule tab fnTree p cfg) = true',
+        axioms: '[propext, Classical.choice, Quot.sound] (#guard_msgs)',
+        links: [
+          { path: 'ConAguaWasm/Wasm/Validate.lean#L303', note: 'validateModule' },
+          { path: 'ConAguaWasm/Wasm/Validate.lean#L95', note: 'validateInstr' },
+          { path: 'ConAguaWasm/Compiler/ValidateProof.lean#L1672', note: 'validateModule_compileCheckerModule' }
+        ]
+      },
 
-    function fmtBytes(n) {
-      if (n < 1024) return `${n} B`;
-      if (n < 1048576) return `${(n / 1024).toFixed(1)} KiB`;
-      return `${(n / 1048576).toFixed(2)} MiB`;
-    }
+      // Tier 3
+      {
+        id: 'wasm_tcb',
+        tier: 'Tier 3 · Minimal TCB Core',
+        trust: 'tcb',
+        trustLabel: 'Minimal TCB',
+        x: 24, y: 266, w: 232, h: 68,
+        title: 'Wasm64 AST, Semantics & Decoder',
+        svgTitle: 'Wasm64 Core (TCB)',
+        shortSub: '62 instrs · mem64 + multi-mem',
+        subtitle: 'ConAguaWasm/Wasm/{Syntax,Semantics,Decode}.lean (1,585 LOC)',
+        role: 'The self-contained formal model of WebAssembly 3.0 (memory32 + memory64 + multi-memory) in Lean 4: syntax, big-step fuel-indexed operational semantics with a nondeterministic GrowOracle, and binary decoder.',
+        construction: 'Because Wasm memory.grow is host-nondeterministic, Semantics.lean universally quantifies over GrowOracle—meaning soundness holds for ANY host memory growth decision! Every instruction uses 64-bit MemInst addressing for memory64 arenas (max 262,144 pages = 16 GiB). Cross-checked by 18 differential tests against V8 and wabt.',
+        signature: 'def evalInstr (mod : Module) (oracle : GrowOracle) (fuel : Nat) ...\ndef instantiate (mod : Module) : Option Store\ndef invokeExport (mod : Module) (oracle : GrowOracle) (fuel : Nat)\n  (name : String) (args : List Val) (st : Store) : CallResult\ndef decodeModuleBytes (bs : ByteArray) : Option Module',
+        axioms: 'Specification / Minimal TCB (audited & cross-tested vs V8 + wabt)',
+        links: [
+          { path: 'ConAguaWasm/Wasm/Syntax.lean#L59', note: 'Instr (62 instructions)' },
+          { path: 'ConAguaWasm/Wasm/Semantics.lean#L665', note: 'evalInstr / instantiate' },
+          { path: 'ConAguaWasm/Wasm/Decode.lean#L371', note: 'decodeModuleBytes' }
+        ]
+      },
+      {
+        id: 'compiler_def',
+        tier: 'Tier 3 · Verified Compiler',
+        trust: 'verified',
+        trustLabel: 'Kernel-Verified',
+        x: 274, y: 266, w: 232, h: 68,
+        title: 'L → Wasm64 Compiler & Drivers',
+        svgTitle: 'L → Wasm64 Compiler',
+        shortSub: 'Layout · Helpers · Compile',
+        subtitle: 'ConAguaWasm/Compiler/{Layout,Helpers,Compile,Driver,Wf}.lean (1,654 LOC)',
+        role: 'Compiles any well-formed ConAgua L program into a Wasm64 multi-memory module with 208 64-bit memories, 234 globals, demand-grown word/byte helpers, and 5 exported drivers.',
+        construction: 'Maps every L byte array and 64-bit word array to its own dedicated Wasm64 linear memory (zero pointer aliasing by construction!), adds mem_rom (data segment), mem_sol (compare input), and mem_buf (parallel snapshot), and guards writes to frozen Phase A memories with an in-Wasm gFrozenRO check.',
+        signature: 'def compileCheckerModule (tab : L.Tab) (fnTree : L.NTree)\n  (p : L.Prog) (cfg : DriverConfig) : Wasm.Module\n\ndef checkerModule : Wasm.Module :=\n  compileCheckerModule checkerTab checkerFnTree checkerProgI checkerDriverConfig',
+        axioms: '[propext, Classical.choice, Quot.sound]',
+        links: [
+          { path: 'ConAguaWasm/Compiler/Layout.lean#L27', note: 'capPages (16 GiB) & layout' },
+          { path: 'ConAguaWasm/Compiler/Helpers.lean#L185', note: 'frozenGuard & memory helpers' },
+          { path: 'ConAguaWasm/Compiler/Compile.lean#L145', note: 'compileStmt / compileExpr' },
+          { path: 'ConAguaWasm/Compiler/Driver.lean#L424', note: 'compileCheckerModule' },
+          { path: 'ConAguaWasm/Bridge/CheckerWf.lean#L22', note: 'checkerProgI_wasmWf' }
+        ]
+      },
+      {
+        id: 'rel_helpers',
+        tier: 'Tier 3 · Simulation Invariants',
+        trust: 'verified',
+        trustLabel: 'Kernel-Verified',
+        x: 524, y: 266, w: 232, h: 68,
+        title: 'MemRel & Memory Helper Proofs',
+        svgTitle: 'MemRel & Helper Proofs',
+        shortSub: 'Zero-tailed MemRel · gFrozenRO',
+        subtitle: 'ConAguaWasm/Compiler/{Rel,HelpersProof}.lean (3,020 LOC)',
+        role: 'Defines the formal refinement relation MemRel between L’s infinite zero-tailed arrays and Wasm64’s demand-grown linear memories, and proves every runtime helper (ld64/st64/ld32/st32/ld8/st8/mulhi/ROM/tiered access) refines L.',
+        construction: 'Each Wasm64 memory starts small and grows on demand via memory.grow (i64). MemRel states that every in-bounds word equals L’s memory and every out-of-bounds word in L is zero—preserved identically across arbitrary GrowOracle successes (and failing cleanly via status = 1/3 if growth is denied).',
+        signature: 'structure MemRel (lay : WasmLayout) (st : Wasm.Store) (m : L.Mem) : Prop\ntheorem Arr64Rel.grow ... -- demand growth preserves zero-tail\ntheorem evalCall_fnLd64t ... / evalCall_fnSt64t ...',
+        axioms: '[propext, Classical.choice, Quot.sound]',
+        links: [
+          { path: 'ConAguaWasm/Compiler/Rel.lean#L410', note: 'MemRel & LFrame' },
+          { path: 'ConAguaWasm/Compiler/Rel.lean#L361', note: 'Arr64Rel.grow' },
+          { path: 'ConAguaWasm/Compiler/HelpersProof.lean#L2044', note: 'Tiered helper proofs' }
+        ]
+      },
 
-    function updateReady() {
-      const paste = document.getElementById('pasteSingle').value.trim();
-      const ready =
-        checker !== null &&
-        (mode === 'single' ? singleBytes !== null || paste.length > 0 : chalBytes !== null && solBytes !== null);
-      runBtn.disabled = !ready;
-    }
+      // Tier 4
+      {
+        id: 'expr_stmt',
+        tier: 'Tier 4 · Compiler Correctness',
+        trust: 'verified',
+        trustLabel: 'Kernel-Verified',
+        x: 24, y: 392, w: 232, h: 68,
+        title: 'Expr, Stmt & Function Simulation',
+        svgTitle: 'Expr, Stmt & Fn Proofs',
+        shortSub: 'Backward simulation to L.exec',
+        subtitle: 'ConAguaWasm/Compiler/{ExprProof,StmtProof}.lean (3,641 LOC)',
+        role: 'Proves backward simulation for all compiled L expressions, conditions, slice/bounds checks, structured loops, byte scans, and recursive function calls.',
+        construction: 'Uses strong induction on Wasm fuel together with LFrame preservation (compiled functions never corrupt unowned globals/memories) and L.exec_mono. Whenever a compiled Wasm64 function returns cleanly with status = 0 or aborts with status = 2, an exact L.exec run produces the same result and related state.',
+        signature: 'theorem evalInstrs_compileExpr ... -- exact expression evaluation\ntheorem evalInstrs_compileStmt ... -- structured control & loops\ntheorem evalCall_compileFn ...     -- backward simulation to L.exec',
+        axioms: '[propext, Classical.choice, Quot.sound]',
+        links: [
+          { path: 'ConAguaWasm/Compiler/ExprProof.lean#L66', note: 'evalInstrs_compileExpr' },
+          { path: 'ConAguaWasm/Compiler/StmtProof.lean#L1617', note: 'evalInstrs_compileStmt_go' },
+          { path: 'ConAguaWasm/Compiler/StmtProof.lean#L2904', note: 'evalCall_compileFn' }
+        ]
+      },
+      {
+        id: 'driver_seq',
+        tier: 'Tier 4 · Driver Simulation (1–3)',
+        trust: 'verified',
+        trustLabel: 'Kernel-Verified',
+        x: 274, y: 392, w: 232, h: 68,
+        title: 'Seq & Single-Parallel Drivers',
+        svgTitle: 'Seq & Parallel Drivers',
+        shortSub: 'ca_start · _c · _a · check_b',
+        subtitle: 'ConAguaWasm/Compiler/{DriverInit,DriverProof}.lean (4,291 LOC)',
+        role: 'Proves backward simulation for 4 of the 5 exported drivers: single-file sequential (ca_start), compare sequential (ca_start_c), single-file Phase A (ca_start_a), and single-file Phase B workers (ca_check_b).',
+        construction: 'Proves initial memory setup (DriverInit.lean), input buffer validation, Phase A buffer serialization into mem_out, and WorkerInv preservation across arbitrarily many ca_check_b calls on frozen read-only worker memories (gFrozenRO = 1).',
+        signature: 'theorem evalCall_caStart ...  -- single sequential\ntheorem evalCall_caStartC ... -- compare sequential\ntheorem evalCall_caStartA ... -- single parallel Phase A\ntheorem evalCall_caCheckB ... -- single parallel Phase B worker',
+        axioms: '[propext, Classical.choice, Quot.sound]',
+        links: [
+          { path: 'ConAguaWasm/Compiler/DriverInit.lean#L810', note: 'evalInstrs_emitInitLoadMem' },
+          { path: 'ConAguaWasm/Compiler/DriverProof.lean#L989', note: 'evalCall_caStart' },
+          { path: 'ConAguaWasm/Compiler/DriverProof.lean#L1191', note: 'evalCall_caStartC' },
+          { path: 'ConAguaWasm/Compiler/DriverProof.lean#L1601', note: 'evalCall_caStartA' },
+          { path: 'ConAguaWasm/Compiler/DriverProof.lean#L2280', note: 'evalCall_caCheckB' }
+        ]
+      },
+      {
+        id: 'driver_cmp',
+        tier: 'Tier 4 · Parallel Compare Driver',
+        trust: 'verified',
+        trustLabel: 'Kernel-Verified',
+        x: 524, y: 392, w: 232, h: 68,
+        title: 'Parallel --compare Driver Proof',
+        svgTitle: 'Parallel --compare Proof',
+        shortSub: 'ca_start_ac · WorkerInv2',
+        subtitle: 'ConAguaWasm/Compiler/DriverProofCompare.lean (2,106 LOC)',
+        role: 'Proves backward simulation for parallel --compare: two-phase Phase A (ca_start_ac serializing both challenge & solution buffers into mem_out) and two-phase Phase B workers (ca_check_b switching buffers via gBufPhase).',
+        construction: 'Uses flat O(1) evalInstrs_append segment peeling to verify the 11-stage ca_start_ac driver in 43s. Defines WorkerInv2 tracking lazy buffer loads (gBufPhase = 0 → 1 for challenge jobs, 1 → 2 for solution jobs) while proving gFrozenRO keeps frozen arenas untouched across every worker job.',
+        signature: 'theorem evalCall_caStartAC ... -- parallel compare Phase A\nstructure WorkerInv2 ...       -- two-phase worker invariant\ntheorem evalCall_caCheckB2 ... -- phase 1 & phase 2 worker jobs',
+        axioms: '[propext, Classical.choice, Quot.sound]',
+        links: [
+          { path: 'ConAguaWasm/Compiler/DriverProofCompare.lean#L201', note: 'evalCall_caStartAC' },
+          { path: 'ConAguaWasm/Compiler/DriverProofCompare.lean#L582', note: 'WorkerInv2' },
+          { path: 'ConAguaWasm/Compiler/DriverProofCompare.lean#L1453', note: 'evalCall_caCheckB2' }
+        ]
+      },
 
-    function wireDrop(zoneId, inputId, labelId, onBytes) {
-      const zone = document.getElementById(zoneId);
-      const input = document.getElementById(inputId);
-      const label = document.getElementById(labelId);
-      const loadFile = async (file) => {
-        if (!file) return;
-        try {
-          const raw = new Uint8Array(await file.arrayBuffer());
-          const bytes = await maybeGunzip(file.name, raw);
-          onBytes(bytes);
-          label.textContent = '';
-          const strong = document.createElement('strong');
-          strong.textContent = file.name;
-          label.append(strong, ` (${fmtBytes(bytes.byteLength)})`);
-          updateReady();
-        } catch (err) {
-          label.textContent = `Error reading ${file.name}: ${err.message}`;
+      // Tier 5
+      {
+        id: 'conagua_ref',
+        tier: 'Tier 5 · Upstream Checker Refinement',
+        trust: 'verified',
+        trustLabel: 'Kernel-Verified',
+        x: 68, y: 518, w: 300, h: 68,
+        title: 'ConAgua L-IR & Parallel Refinement',
+        shortSub: 'checkerProgI → Twin / Pooled / Compare',
+        subtitle: 'ConAgua.{Checker,Arena,Final,Verdict} · 100% x86/Kraken-free',
+        role: 'Upstream verified Lean 4 proof checker in structured imperative IR L, proving that successful L execution (sequential, pooled parallel, or two-phase compare) refines the pure ConRon/ConLeche checker.',
+        construction: 'con-agua-wasm imports ONLY the pure L-level refinement modules (Final.Twin, TwinPooled, CompareTwin, CompareTwinThr, Verdict.*) — deliberately excluding all Kraken.X64 x86-64 machine code proofs so the Wasm64 build has zero x86 dependency.',
+        signature: 'L.exec checkerProgI ...  ⟹  TwinAccepts [b]\nL.exec (Phase A + Pool)  ⟹  TwinAcceptsPooled [b]\nL.exec (2-Phase Compare) ⟹  TwinComparesAcceptsPooled bC bS',
+        axioms: '[propext, Classical.choice, Quot.sound]',
+        links: [
+          { path: 'ConAguaWasm/Bridge/EndToEnd.lean#L531', note: 'Phase A / Pool lifting' },
+          { path: 'ConAguaWasm/Bridge/CompareThreads.lean#L1324', note: 'liftPool2 (two-phase compare)' },
+          { path: 'DESIGN.md', note: 'Full refinement stack diagram' }
+        ]
+      },
+      {
+        id: 'conleche_tcb',
+        tier: 'Tier 5 · Minimal TCB Specification',
+        trust: 'tcb',
+        trustLabel: 'Minimal TCB',
+        x: 412, y: 518, w: 300, h: 68,
+        title: 'ConLeche Kernel & Set-Theoretic Model',
+        shortSub: 'parseChunks · checkDeclsPure · IsModel V · ¬False',
+        subtitle: 'ConLeche (Lean 4 Type Theory + ZFC/Universe Model Soundness)',
+        role: 'Defines what it means for an NDJSON export to represent a valid Lean 4 environment, proves that every accepted environment has a set-theoretic model ConLeche.IsModel V, and therefore cannot prove False.',
+        construction: 'Combines ConLeche’s pure Lean 4 typechecker specification (checkDeclsPure) with its verified set-theoretic soundness interpretation (SetTheory V → IsModel V), yielding the ultimate logical payoff: no accepted proof export can declare a theorem of type False.',
+        signature: 'ConLeche.Frontend.parseChunks [b] = .ok rc ∧\nConLeche.checkDeclsPure .verified ... = .ok env ∧\n∃ model, ConLeche.IsModel V model (· ∈ constantsOf rc.decls)\n-- Corollary: ConLeche.jsonWithTheoremFalse [b] → False',
+        axioms: 'Specification / Minimal TCB (defines Lean 4 & set-theoretic soundness)',
+        links: [
+          { path: 'ConAguaWasm/Bridge/EndToEnd.lean#L365', note: 'checkerWasm_model_exists' },
+          { path: 'ConAguaWasm/Bridge/EndToEnd.lean#L378', note: 'checkerWasm_no_False' }
+        ]
+      },
+
+      // Tier 6
+      {
+        id: 'e2e_12',
+        tier: 'Tier 6 · End-to-End Theorems (12 / 16)',
+        trust: 'verified',
+        trustLabel: 'Kernel-Verified',
+        x: 44, y: 644, w: 332, h: 80,
+        title: 'Single, Compare & Single-Parallel Theorems',
+        shortSub: '12 E2E theorems on checkerWasmBytes',
+        subtitle: 'ConAguaWasm/Bridge/EndToEnd.lean (871 LOC)',
+        role: 'Composes checkerWasm_decode + DriverProof + ConAgua + ConLeche into 12 end-to-end theorems stated directly on the committed Wasm64 binary bytes: accepts, model_exists, no_False, and verdict across single-file, --compare, and parallel modes.',
+        construction: 'Every theorem quantifies over an arbitrary decoded Wasm.Module, exported memories/globals, and arbitrary GrowOracle. Rewriting with checkerWasm_decode pins mod = checkerModule, DriverProof lifts execution to L, and ConAgua/ConLeche yield IsModel V, ¬False, or exact TwinVerdict.',
+        signature: 'checkerWasm_{accepts, model_exists, no_False, verdict}\ncheckerWasm_compare_{accepts, model, no_False, verdict}\ncheckerWasm_threads_{accept, model, no_False, verdict}',
+        axioms: '[propext, Classical.choice, Quot.sound] (12 #guard_msgs)',
+        links: [
+          { path: 'ConAguaWasm/Bridge/EndToEnd.lean#L336', note: 'Single-file theorems (4)' },
+          { path: 'ConAguaWasm/Bridge/EndToEnd.lean#L426', note: 'Compare theorems (4)' },
+          { path: 'ConAguaWasm/Bridge/EndToEnd.lean#L699', note: 'Single-parallel theorems (4)' },
+          { path: 'ConAguaWasm/Bridge/EndToEnd.lean#L836', note: '12 axiom #guard_msgs' }
+        ]
+      },
+      {
+        id: 'e2e_4',
+        tier: 'Tier 6 · End-to-End (4 / 16) + Static Validity',
+        trust: 'verified',
+        trustLabel: 'Kernel-Verified',
+        x: 404, y: 644, w: 332, h: 80,
+        title: 'Parallel --compare & Static Validation Theorems',
+        shortSub: '4 parallel-compare E2E + checkerModule/Wasm_valid',
+        subtitle: 'ConAguaWasm/Bridge/CompareThreads.lean (1,659 LOC)',
+        role: 'Completes all 16/16 end-to-end theorems with parallel --compare (accept, model, no_False, verdict) and instantiates the in-Lean static validator on checkerModule and committed checkerWasmBytes.',
+        construction: 'Lifts two-phase Wasm worker execution via evalCall_caStartAC + evalCall_caCheckB2 + liftPool2 into ConAgua’s pure L-level CompareTwinThr / CompareTwinVerdict (zero Kraken/x86 imports!), and proves checkerWasm_valid by combining checkerWasm_decode with validateModule_compileCheckerModule.',
+        signature: 'checkerWasm_compare_threads_{accept, model, no_False, verdict}\ncheckerModule_valid : Wasm.validateModule checkerModule = true\ncheckerWasm_valid : ∃ mod, decodeModuleBytes checkerWasmBytes = some mod\n                         ∧ Wasm.validateModule mod = true',
+        axioms: '[propext, Classical.choice, Quot.sound] (6 #guard_msgs)',
+        links: [
+          { path: 'ConAguaWasm/Bridge/CompareThreads.lean#L1412', note: 'checkerWasm_compare_threads_accept' },
+          { path: 'ConAguaWasm/Bridge/CompareThreads.lean#L1472', note: 'model · no_False · verdict' },
+          { path: 'ConAguaWasm/Bridge/CompareThreads.lean#L1630', note: 'checkerModule_valid / checkerWasm_valid' },
+          { path: 'ConAguaWasm/Bridge/CompareThreads.lean#L1642', note: '6 axiom #guard_msgs' }
+        ]
+      }
+    ];
+
+    const EDGES = [
+      // Tier 1 -> Tier 2
+      { from: 'binary', to: 'decode_bridge' },
+      // Tier 2 inter & down
+      { from: 'roundtrip', to: 'decode_bridge' },
+      { from: 'wasm_tcb', to: 'roundtrip', tcb: true },
+      { from: 'wasm_tcb', to: 'validate', tcb: true },
+      { from: 'compiler_def', to: 'decode_bridge' },
+      { from: 'compiler_def', to: 'validate' },
+      // Tier 3 -> Tier 4
+      { from: 'wasm_tcb', to: 'rel_helpers', tcb: true },
+      { from: 'compiler_def', to: 'rel_helpers' },
+      { from: 'wasm_tcb', to: 'expr_stmt', tcb: true },
+      { from: 'compiler_def', to: 'expr_stmt' },
+      { from: 'rel_helpers', to: 'expr_stmt' },
+      { from: 'expr_stmt', to: 'driver_seq' },
+      { from: 'rel_helpers', to: 'driver_seq' },
+      { from: 'expr_stmt', to: 'driver_cmp' },
+      { from: 'driver_seq', to: 'driver_cmp' },
+      // Tier 4 & 5 -> Tier 6
+      { from: 'conleche_tcb', to: 'conagua_ref', tcb: true },
+      { from: 'decode_bridge', to: 'e2e_12' },
+      { from: 'driver_seq', to: 'e2e_12' },
+      { from: 'conagua_ref', to: 'e2e_12' },
+      { from: 'conleche_tcb', to: 'e2e_12', tcb: true },
+      { from: 'decode_bridge', to: 'e2e_4' },
+      { from: 'validate', to: 'e2e_4' },
+      { from: 'driver_cmp', to: 'e2e_4' },
+      { from: 'conagua_ref', to: 'e2e_4' },
+      { from: 'conleche_tcb', to: 'e2e_4', tcb: true }
+    ];
+
+    const TRACES = {
+      'all': null,
+      'verified': new Set(NODES.filter(n => n.trust === 'verified').map(n => n.id)),
+      'tcb': new Set(['binary', 'wasm_tcb', 'conleche_tcb']),
+      'trace-accept': new Set(['binary', 'decode_bridge', 'roundtrip', 'wasm_tcb', 'compiler_def', 'rel_helpers', 'expr_stmt', 'driver_seq', 'conagua_ref', 'conleche_tcb', 'e2e_12']),
+      'trace-compare': new Set(['binary', 'decode_bridge', 'roundtrip', 'wasm_tcb', 'compiler_def', 'rel_helpers', 'expr_stmt', 'driver_seq', 'driver_cmp', 'conagua_ref', 'conleche_tcb', 'e2e_4']),
+      'trace-validate': new Set(['binary', 'decode_bridge', 'roundtrip', 'wasm_tcb', 'compiler_def', 'validate', 'e2e_4'])
+    };
+
+    const NODE_MAP = new Map(NODES.map(n => [n.id, n]));
+
+    const TRUST_COLORS = {
+      artifact: { fill: '#edf4fc', stroke: '#1b4d89', text: '#171b24', sub: '#3d5a80' },
+      verified: { fill: '#eaf5f0', stroke: '#0d684c', text: '#171b24', sub: '#285f4c' },
+      tcb:      { fill: '#fdf4e6', stroke: '#965208', text: '#171b24', sub: '#7a4d19' }
+    };
+
+    let selectedId = 'e2e_12';
+    let activeFilter = 'all';
+
+    function edgePath(a, b) {
+      const ax = a.x + a.w / 2;
+      const ay = a.y + a.h / 2;
+      const bx = b.x + b.w / 2;
+      const by = b.y + b.h / 2;
+
+      // Same-tier horizontal edge
+      if (Math.abs(ay - by) < 30) {
+        if (ax < bx) {
+          const x1 = a.x + a.w, y1 = ay;
+          const x2 = b.x, y2 = by;
+          return `M ${x1} ${y1} L ${x2} ${y2}`;
+        } else {
+          const x1 = a.x, y1 = ay;
+          const x2 = b.x + b.w, y2 = by;
+          return `M ${x1} ${y1} L ${x2} ${y2}`;
         }
-      };
-      input.addEventListener('change', () => loadFile(input.files[0]));
-      zone.addEventListener('dragover', (e) => { e.preventDefault(); zone.classList.add('drag'); });
-      zone.addEventListener('dragleave', () => zone.classList.remove('drag'));
-      zone.addEventListener('drop', (e) => {
-        e.preventDefault();
-        zone.classList.remove('drag');
-        if (e.dataTransfer.files[0]) loadFile(e.dataTransfer.files[0]);
+      }
+
+      // Vertical downward or upward edge
+      const goingDown = by > ay;
+      const x1 = ax;
+      const y1 = goingDown ? a.y + a.h : a.y;
+      const x2 = bx;
+      const y2 = goingDown ? b.y : b.y + b.h;
+      const dy = Math.abs(y2 - y1);
+      const cOff = Math.max(26, dy * 0.44);
+      const cy1 = goingDown ? y1 + cOff : y1 - cOff;
+      const cy2 = goingDown ? y2 - cOff : y2 + cOff;
+      return `M ${x1} ${y1} C ${x1} ${cy1}, ${x2} ${cy2}, ${x2} ${y2}`;
+    }
+
+    function renderDag() {
+      const svgNS = 'http://www.w3.org/2000/svg';
+      const edgesG = document.getElementById('dagEdges');
+      const nodesG = document.getElementById('dagNodes');
+      edgesG.innerHTML = '';
+      nodesG.innerHTML = '';
+
+      EDGES.forEach((e, idx) => {
+        const a = NODE_MAP.get(e.from);
+        const b = NODE_MAP.get(e.to);
+        const p = document.createElementNS(svgNS, 'path');
+        p.setAttribute('d', edgePath(a, b));
+        p.setAttribute('class', `dag-edge${e.tcb ? ' tcb-edge' : ''}`);
+        p.setAttribute('data-from', e.from);
+        p.setAttribute('data-to', e.to);
+        p.setAttribute('data-idx', String(idx));
+        p.setAttribute('marker-end', 'url(#arrow-muted)');
+        edgesG.appendChild(p);
+      });
+
+      NODES.forEach(n => {
+        const col = TRUST_COLORS[n.trust];
+        const g = document.createElementNS(svgNS, 'g');
+        g.setAttribute('class', 'dag-node');
+        g.setAttribute('data-id', n.id);
+        g.setAttribute('tabindex', '0');
+        g.setAttribute('role', 'button');
+        g.setAttribute('aria-label', `${n.title}: ${n.shortSub} (${n.trustLabel})`);
+
+        const rect = document.createElementNS(svgNS, 'rect');
+        rect.setAttribute('class', 'node-box');
+        rect.setAttribute('x', n.x);
+        rect.setAttribute('y', n.y);
+        rect.setAttribute('width', n.w);
+        rect.setAttribute('height', n.h);
+        rect.setAttribute('rx', '8');
+        rect.setAttribute('fill', col.fill);
+        rect.setAttribute('stroke', col.stroke);
+        rect.setAttribute('stroke-width', '1.5');
+        g.appendChild(rect);
+
+        // Left accent stripe
+        const bar = document.createElementNS(svgNS, 'rect');
+        bar.setAttribute('x', n.x);
+        bar.setAttribute('y', n.y);
+        bar.setAttribute('width', '5');
+        bar.setAttribute('height', n.h);
+        bar.setAttribute('rx', '2');
+        bar.setAttribute('fill', col.stroke);
+        g.appendChild(bar);
+
+        const title = document.createElementNS(svgNS, 'text');
+        title.setAttribute('x', n.x + 14);
+        title.setAttribute('y', n.y + (n.h > 70 ? 28 : 25));
+        title.setAttribute('font-family', 'Inter, sans-serif');
+        title.setAttribute('font-size', '12');
+        title.setAttribute('font-weight', '600');
+        title.setAttribute('fill', col.text);
+        title.textContent = n.svgTitle || n.title;
+        g.appendChild(title);
+
+        const sub = document.createElementNS(svgNS, 'text');
+        sub.setAttribute('x', n.x + 14);
+        sub.setAttribute('y', n.y + (n.h > 70 ? 48 : 44));
+        sub.setAttribute('font-family', 'JetBrains Mono, monospace');
+        sub.setAttribute('font-size', '9.6');
+        sub.setAttribute('fill', col.sub);
+        sub.textContent = n.shortSub;
+        g.appendChild(sub);
+
+        if (n.h > 70) {
+          const badge = document.createElementNS(svgNS, 'text');
+          badge.setAttribute('x', n.x + 15);
+          badge.setAttribute('y', n.y + 66);
+          badge.setAttribute('font-family', 'JetBrains Mono, monospace');
+          badge.setAttribute('font-size', '9.5');
+          badge.setAttribute('font-weight', '600');
+          badge.setAttribute('fill', '#0d684c');
+          badge.textContent = n.id === 'e2e_12'
+            ? '✓ 12 #guard_msgs · propext, choice, Quot.sound'
+            : '✓ 6 #guard_msgs · propext, choice, Quot.sound';
+          g.appendChild(badge);
+        }
+
+        const select = () => {
+          selectedId = n.id;
+          updateDagState();
+          renderInspector();
+        };
+        g.addEventListener('click', select);
+        g.addEventListener('keydown', ev => {
+          if (ev.key === 'Enter' || ev.key === ' ') {
+            ev.preventDefault();
+            select();
+          }
+        });
+        nodesG.appendChild(g);
       });
     }
 
-    wireDrop('dropSingle', 'fileSingle', 'labelSingle', (b) => { singleBytes = b; });
-    wireDrop('dropChal', 'fileChal', 'labelChal', (b) => { chalBytes = b; });
-    wireDrop('dropSol', 'fileSol', 'labelSol', (b) => { solBytes = b; });
-    document.getElementById('pasteSingle').addEventListener('input', updateReady);
+    function updateDagState() {
+      const traceSet = TRACES[activeFilter];
+      const neighbors = new Set([selectedId]);
+      EDGES.forEach(e => {
+        if (e.from === selectedId) neighbors.add(e.to);
+        if (e.to === selectedId) neighbors.add(e.from);
+      });
 
-    tabSingle.addEventListener('click', () => {
-      mode = 'single';
-      tabSingle.classList.add('active');
-      tabCompare.classList.remove('active');
-      paneSingle.classList.remove('hidden');
-      paneCompare.classList.add('hidden');
-      updateReady();
-    });
-
-    tabCompare.addEventListener('click', () => {
-      mode = 'compare';
-      tabCompare.classList.add('active');
-      tabSingle.classList.remove('active');
-      paneCompare.classList.remove('hidden');
-      paneSingle.classList.add('hidden');
-      updateReady();
-    });
-
-    runBtn.addEventListener('click', () => {
-      if (!checker) return;
-      runHint.textContent = 'Checking...';
-      verdictBox.className = 'verdict';
-      setTimeout(() => {
-        try {
-          let r;
-          if (mode === 'single') {
-            const paste = document.getElementById('pasteSingle').value;
-            const input = singleBytes || new TextEncoder().encode(paste);
-            r = checker.checkSingle(input);
-            verdictMeta.textContent =
-              `mode=ca_start | exit=${r.exitCode} | status=${r.status} | input=${fmtBytes(r.inputBytes)} | time=${r.elapsedMs.toFixed(1)} ms`;
-          } else {
-            r = checker.checkCompare(chalBytes, solBytes);
-            verdictMeta.textContent =
-              `mode=ca_start_c | exit=${r.exitCode} | status=${r.status} | chal=${fmtBytes(r.challengeBytes)} | sol=${fmtBytes(r.solutionBytes)} | time=${r.elapsedMs.toFixed(1)} ms`;
-          }
-          verdictBox.className = `verdict show ${r.kind}`;
-          verdictTitle.textContent = r.label;
-          verdictDetail.textContent = r.detail;
-        } catch (err) {
-          verdictBox.className = 'verdict show error';
-          verdictTitle.textContent = 'TRAP / ERROR';
-          verdictDetail.textContent = err.message;
-          verdictMeta.textContent = '';
-        } finally {
-          runHint.textContent = '';
+      document.querySelectorAll('.dag-node').forEach(el => {
+        const id = el.getAttribute('data-id');
+        el.classList.toggle('selected', id === selectedId);
+        if (traceSet) {
+          el.classList.toggle('dimmed', !traceSet.has(id));
+        } else {
+          el.classList.toggle('dimmed', !neighbors.has(id));
         }
-      }, 16);
+      });
+
+      document.querySelectorAll('.dag-edge').forEach(el => {
+        const from = el.getAttribute('data-from');
+        const to = el.getAttribute('data-to');
+        const isTcb = el.classList.contains('tcb-edge');
+        let hl = false, dim = false;
+        if (traceSet) {
+          hl = traceSet.has(from) && traceSet.has(to);
+          dim = !hl;
+        } else {
+          hl = from === selectedId || to === selectedId;
+          dim = !hl;
+        }
+        el.classList.toggle('highlighted', hl);
+        el.classList.toggle('dimmed', dim);
+        el.setAttribute('marker-end', hl ? (isTcb ? 'url(#arrow-tcb)' : 'url(#arrow-verified)') : 'url(#arrow-muted)');
+      });
+    }
+
+    function esc(s) {
+      return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+
+    function renderInspector() {
+      const n = NODE_MAP.get(selectedId);
+      const upstream = EDGES.filter(e => e.to === n.id).map(e => NODE_MAP.get(e.from));
+      const downstream = EDGES.filter(e => e.from === n.id).map(e => NODE_MAP.get(e.to));
+      const panel = document.getElementById('inspectorPanel');
+
+      const trustClass = n.trust === 'verified' ? 'trust-verified' : n.trust === 'tcb' ? 'trust-tcb' : 'trust-artifact';
+
+      const chipsHtml = (list, emptyLabel) => {
+        if (!list.length) return `<span style="font-size:0.78rem;color:var(--ink-muted);">${emptyLabel}</span>`;
+        return list.map(item =>
+          `<button class="dep-chip" type="button" data-jump="${item.id}">${esc(item.title)}</button>`
+        ).join('');
+      };
+
+      panel.innerHTML = `
+        <div class="inspector-top">
+          <span class="trust-tag ${trustClass}">${esc(n.trustLabel)}</span>
+          <span class="inspector-tier">${esc(n.tier)}</span>
+        </div>
+        <h3 class="inspector-title">${esc(n.title)}</h3>
+        <p class="inspector-subtitle">${esc(n.subtitle)}</p>
+
+        <div class="inspector-section" style="margin-top:0;padding-top:0.75rem;">
+          <h4>What It Establishes</h4>
+          <p>${esc(n.role)}</p>
+        </div>
+
+        <div class="inspector-section">
+          <h4>How the Proof Was Constructed</h4>
+          <p>${esc(n.construction)}</p>
+        </div>
+
+        <div class="inspector-section">
+          <h4>Key Lean Signature / Spec</h4>
+          <pre class="sig-box">${esc(n.signature)}</pre>
+        </div>
+
+        <div class="inspector-section">
+          <h4>Axiom Footprint</h4>
+          <p style="font-family:var(--font-mono);font-size:0.79rem;color:${n.trust === 'tcb' ? 'var(--tcb)' : 'var(--verified)'};">${esc(n.axioms)}</p>
+        </div>
+
+        <div class="inspector-section">
+          <h4>Connected Proof Nodes</h4>
+          <div style="font-size:0.74rem;color:var(--ink-muted);margin-bottom:0.2rem;">Depends on (upstream):</div>
+          <div class="dep-chips">${chipsHtml(upstream, 'Base artifact / specification')}</div>
+          <div style="font-size:0.74rem;color:var(--ink-muted);margin:0.55rem 0 0.2rem;">Feeds into (downstream):</div>
+          <div class="dep-chips">${chipsHtml(downstream, 'Top-level deliverable theorem')}</div>
+        </div>
+
+        <div class="inspector-section">
+          <h4>Verified Source Code Links</h4>
+          <ul class="link-list">
+            ${n.links.map(l => `
+              <li>
+                <a href="${REPO}${l.path}" target="_blank" rel="noopener">${esc(l.path)}</a>
+                <span class="link-note">${esc(l.note)}</span>
+              </li>
+            `).join('')}
+          </ul>
+        </div>
+      `;
+
+      panel.querySelectorAll('[data-jump]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          selectedId = btn.getAttribute('data-jump');
+          if (activeFilter !== 'all' && TRACES[activeFilter] && !TRACES[activeFilter].has(selectedId)) {
+            activeFilter = 'all';
+            document.querySelectorAll('#dag [data-filter]').forEach(b =>
+              b.classList.toggle('active', b.getAttribute('data-filter') === 'all')
+            );
+          }
+          updateDagState();
+          renderInspector();
+        });
+      });
+    }
+
+    document.querySelectorAll('#dag [data-filter]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        activeFilter = btn.getAttribute('data-filter');
+        document.querySelectorAll('#dag [data-filter]').forEach(b => b.classList.toggle('active', b === btn));
+        const traceSet = TRACES[activeFilter];
+        if (traceSet && !traceSet.has(selectedId)) {
+          // Pick the terminal node of that trace
+          const preferred = activeFilter === 'tcb' ? 'wasm_tcb'
+            : activeFilter === 'trace-validate' ? 'validate'
+            : activeFilter === 'trace-compare' ? 'e2e_4' : 'e2e_12';
+          selectedId = preferred;
+        }
+        updateDagState();
+        renderInspector();
+      });
     });
 
-    try {
-      checker = await ConAguaWasmChecker.load();
-      statusEl.textContent = 'Wasm64 Ready';
-      statusEl.style.color = '#22c55e';
-      wasmSizeEl.textContent = fmtBytes(checker.wasmBytes.byteLength);
-      pinsSizeEl.textContent = fmtBytes(checker.pinsBytes.byteLength);
-      wasmHashEl.textContent = checker.sha256.slice(0, 16) + '…';
-      wasmHashEl.title = checker.sha256;
-      updateReady();
-    } catch (err) {
-      statusEl.textContent = 'Load Failed';
-      statusEl.style.color = '#ef4444';
-      runHint.textContent = err.message;
+    // =========================================================================
+    // 2. INTERACTIVE 4-MODE EXECUTION PROTOCOL STEPPER
+    // =========================================================================
+    const PROTOCOLS = {
+      single: [
+        {
+          short: 'Host Input Load',
+          title: 'Step 1 · Instantiate checker.wasm & Load Export Bytes',
+          desc: 'The host instantiates checker.wasm (initializing the active i64.const 0 ROM data segment) and copies the NDJSON proof export into mem_in and the Nat-op pin table into mem_pb.',
+          states: [
+            { label: 'mem_in / mem_pb', val: 'NDJSON bytes b · pins.bin pb' },
+            { label: 'gFrozenRO', val: '0 (unlocked, sequential)' },
+            { label: 'status global', val: '0 (ready)' },
+            { label: 'Wasm64 Capacity', val: '208 mem64 × 16 GiB max' }
+          ],
+          theorem: 'WasmSingleRun + checkerWasm_decode',
+          link: 'ConAguaWasm/Bridge/EndToEnd.lean#L86'
+        },
+        {
+          short: 'Invoke ca_start',
+          title: 'Step 2 · Run Exported ca_start(b.size, pb.size)',
+          desc: 'ca_start validates buffer bounds, initializes L byte/word lengths, and executes the compiled ConAgua checker sequentially. Demand-grown 64-bit helpers automatically call memory.grow (i64) as needed.',
+          states: [
+            { label: 'Entrypoint', val: 'ca_start(i64 bLen, i64 pbLen) → i64' },
+            { label: 'Invariant', val: 'MemRel + LocRel + LFrame' },
+            { label: 'Growth Policy', val: 'Quantified ∀ GrowOracle' },
+            { label: 'Simulation', val: 'evalCall_caStart → L.exec' }
+          ],
+          theorem: 'evalCall_caStart',
+          link: 'ConAguaWasm/Compiler/DriverProof.lean#L989'
+        },
+        {
+          short: 'Verdict & Soundness',
+          title: 'Step 3 · Inspect status & Return Word',
+          desc: 'If status = 0 and return = acceptWord (0), Lean’s kernel guarantees ConLeche parses [b], checkDeclsPure accepts, a set-theoretic model IsModel V exists, and no theorem of type False exists. If status = 2 with class 1/2, TwinVerdict certifies the rejection or decline.',
+          states: [
+            { label: 'ACCEPT', val: 'status = 0, ret = 0 → IsModel V & ¬False' },
+            { label: 'REJECT / DECLINE', val: 'status = 2, (k &&& 3) ∈ {1,2} → TwinVerdict' },
+            { label: 'EXHAUSTED / ERR', val: 'status ∈ {1, 3} → exit 3 (never unsound)' },
+            { label: 'Guarded Axioms', val: 'propext, Classical.choice, Quot.sound' }
+          ],
+          theorem: 'checkerWasm_{accepts, model_exists, no_False, verdict}',
+          link: 'ConAguaWasm/Bridge/EndToEnd.lean#L336'
+        }
+      ],
+      compare: [
+        {
+          short: 'Load Challenge + Sol',
+          title: 'Step 1 · Load Challenge (mem_in), Solution (mem_sol) & Pins (mem_pb)',
+          desc: 'Both the challenge export bC and candidate solution export bS are copied into dedicated isolated Wasm64 linear memories (mem_in and mem_sol), preventing any memory overlap.',
+          states: [
+            { label: 'mem_in', val: 'Challenge bytes bC' },
+            { label: 'mem_sol', val: 'Solution bytes bS' },
+            { label: 'mem_pb', val: 'Nat-op pins.bin pb' },
+            { label: 'gFrozenRO', val: '0 (unlocked)' }
+          ],
+          theorem: 'WasmCompareRun',
+          link: 'ConAguaWasm/Bridge/EndToEnd.lean#L101'
+        },
+        {
+          short: 'Invoke ca_start_c',
+          title: 'Step 2 · Run ca_start_c(bC.size, bS.size, pb.size)',
+          desc: 'ca_start_c checks the challenge export, copies solution bytes via the verified internal copy helper, checks the solution, and verifies exact theorem/signature correspondence between challenge and solution.',
+          states: [
+            { label: 'Entrypoint', val: 'ca_start_c(i64 cLen, i64 sLen, i64 pbLen)' },
+            { label: 'Phase 1', val: 'Verify challenge bC' },
+            { label: 'Phase 2', val: 'Copy mem_sol → verify & compare bS' },
+            { label: 'Simulation', val: 'evalCall_caStartC → L.exec' }
+          ],
+          theorem: 'evalCall_caStartC',
+          link: 'ConAguaWasm/Compiler/DriverProof.lean#L1191'
+        },
+        {
+          short: 'Compare Soundness',
+          title: 'Step 3 · Challenge Soundness Regardless of Solution',
+          desc: 'On status = 0 and acceptWord, TwinComparesAccepts bC bS holds—implying challenge bC has a set-theoretic model ConLeche.IsModel V and cannot prove False, regardless of bS.',
+          states: [
+            { label: 'ACCEPT', val: 'TwinComparesAccepts bC bS → ¬False(bC)' },
+            { label: 'REJECT / DECLINE', val: 'status = 2 → TwinCompareVerdict bC bS' },
+            { label: 'Guarantees', val: '4 #guard_msgs theorems' },
+            { label: 'Axioms', val: 'propext, Classical.choice, Quot.sound' }
+          ],
+          theorem: 'checkerWasm_compare_{accepts, model, no_False, verdict}',
+          link: 'ConAguaWasm/Bridge/EndToEnd.lean#L426'
+        }
+      ],
+      threads: [
+        {
+          short: 'Phase A (ca_start_a)',
+          title: 'Step 1 · Parse, Index & Serialize Snapshot into mem_out',
+          desc: 'One Wasm64 instance executes ca_start_a(b.size, pb.size). It parses and indexes declarations sequentially, then serializes the immutable read-only arena snapshot into mem_out and returns highBit | nJobs.',
+          states: [
+            { label: 'Entrypoint', val: 'ca_start_a(bLen, pbLen) → highBit | nJobs' },
+            { label: 'mem_out', val: 'Serialized frozen arena snapshot' },
+            { label: 'status = 0', val: 'Proceed to parallel Phase B workers' },
+            { label: 'status = 2', val: 'Early reject/decline already certified' }
+          ],
+          theorem: 'evalCall_caStartA + phaseA_buf_props',
+          link: 'ConAguaWasm/Compiler/DriverProof.lean#L1601'
+        },
+        {
+          short: 'Broadcast & Freeze',
+          title: 'Step 2 · Spawn Isolated Workers & Engage gFrozenRO = 1',
+          desc: 'Each worker thread (Node worker_threads or browser Web Worker) instantiates a fresh checker.wasm instance and receives the read-only mem_out snapshot into mem_buf. On its first ca_check_b call, Wasm loads the snapshot and sets gFrozenRO = 1.',
+          states: [
+            { label: 'mem_buf', val: 'Read-only copy of Phase A mem_out' },
+            { label: 'gFrozenRO', val: '0 → 1 (in-Wasm write trap enabled!)' },
+            { label: 'Isolation', val: 'No OS mprotect needed — proved in Wasm' },
+            { label: 'Dispatch', val: 'Atomic job counter over [0 .. nJobs-1]' }
+          ],
+          theorem: 'frozenGuard + evalCall_caCheckB',
+          link: 'ConAguaWasm/Compiler/Helpers.lean#L185'
+        },
+        {
+          short: 'Phase B (ca_check_b)',
+          title: 'Step 3 · Verify Every Declaration Job in Parallel',
+          desc: 'Workers invoke ca_check_b(j, bufLen) across all jobs 0 ≤ j < nJobs. Any accidental write to a frozen Phase A arena traps immediately via gFrozenRO. Scratch arenas stay completely private per worker.',
+          states: [
+            { label: 'All Jobs Accept', val: 'TwinAcceptsPooled [b] → IsModel V & ¬False' },
+            { label: 'Earliest Failing Job', val: 'jFail aborts, all j < jFail ok → TwinVerdictPooled' },
+            { label: 'Browser Support', val: 'SharedArrayBuffer + COOP/COEP headers' },
+            { label: 'Guarantees', val: '4 #guard_msgs theorems' }
+          ],
+          theorem: 'checkerWasm_threads_{accept, model, no_False, verdict}',
+          link: 'ConAguaWasm/Bridge/EndToEnd.lean#L699'
+        }
+      ],
+      compare_threads: [
+        {
+          short: 'Phase A (ca_start_ac)',
+          title: 'Step 1 · Two-Phase Compare Serialization into mem_out',
+          desc: 'ca_start_ac(cLen, sLen, pbLen) parses & indexes the challenge (producing nC jobs) and solution (producing nS jobs), writing BOTH arena snapshots back-to-back into mem_out with an explicit header.',
+          states: [
+            { label: 'Entrypoint', val: 'ca_start_ac(cLen, sLen, pbLen)' },
+            { label: 'mem_out Layout', val: 'Header + Challenge Image + Solution Image' },
+            { label: 'Total Jobs', val: 'nJobs = nC + nS (returned with highBit)' },
+            { label: 'Proof Time', val: 'DriverProofCompare.lean (43s, 0 warnings)' }
+          ],
+          theorem: 'evalCall_caStartAC',
+          link: 'ConAguaWasm/Compiler/DriverProofCompare.lean#L201'
+        },
+        {
+          short: 'Phase 1 Jobs (0..nC-1)',
+          title: 'Step 2 · Challenge Worker Phase (gBufPhase = 0 → 1)',
+          desc: 'When a worker executes a challenge job j < nC, ca_check_b loads the challenge snapshot from mem_buf, freezes challenge arenas (gFrozenRO = 1), sets gBufPhase = 1, and checks declaration j.',
+          states: [
+            { label: 'gBufPhase', val: '0 → 1 (Challenge snapshot loaded)' },
+            { label: 'gFrozenRO', val: '1 (Challenge arenas write-trapped)' },
+            { label: 'Invariant', val: 'WorkerInv2 (phase 1 state)' },
+            { label: 'Zero x86 Deps', val: '100% pure L-level CompareTwinThr' }
+          ],
+          theorem: 'WorkerInv2 + evalCall_caCheckB2',
+          link: 'ConAguaWasm/Compiler/DriverProofCompare.lean#L582'
+        },
+        {
+          short: 'Phase 2 Jobs (nC..n-1)',
+          title: 'Step 3 · Solution Worker Phase (gBufPhase → 2) & Final Verdict',
+          desc: 'When a worker moves to a solution job j ≥ nC, ca_check_b unlocks, loads the solution snapshot from mem_buf, re-freezes (gFrozenRO = 1), sets gBufPhase = 2, and verifies job j. Completing all nC + nS jobs certifies TwinComparesAcceptsPooled.',
+          states: [
+            { label: 'gBufPhase', val: '0/1 → 2 (Solution snapshot loaded)' },
+            { label: 'All Jobs Accept', val: 'TwinComparesAcceptsPooled bC bS → ¬False(bC)' },
+            { label: 'Earliest Fail jFail', val: 'All j < jFail accepted → TwinCompareVerdictPooled' },
+            { label: 'Guarded Axioms', val: 'propext, Classical.choice, Quot.sound' }
+          ],
+          theorem: 'checkerWasm_compare_threads_{accept, model, no_False, verdict}',
+          link: 'ConAguaWasm/Bridge/CompareThreads.lean#L1412'
+        }
+      ]
+    };
+
+    let activeMode = 'single';
+    let activeStep = 0;
+
+    function renderProtocol() {
+      const steps = PROTOCOLS[activeMode];
+      if (activeStep >= steps.length) activeStep = 0;
+      const listEl = document.getElementById('stepList');
+      const detailEl = document.getElementById('stepDetail');
+
+      listEl.innerHTML = steps.map((s, idx) => `
+        <button class="step-btn${idx === activeStep ? ' active' : ''}" type="button" data-step="${idx}">
+          <div class="step-num">Step ${idx + 1} of ${steps.length}</div>
+          <div class="step-name">${esc(s.short)}</div>
+        </button>
+      `).join('');
+
+      listEl.querySelectorAll('[data-step]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          activeStep = Number(btn.getAttribute('data-step'));
+          renderProtocol();
+        });
+      });
+
+      const cur = steps[activeStep];
+      detailEl.innerHTML = `
+        <h3>${esc(cur.title)}</h3>
+        <p>${esc(cur.desc)}</p>
+        <div class="state-grid">
+          ${cur.states.map(st => `
+            <div class="state-cell">
+              <div class="state-cell-label">${esc(st.label)}</div>
+              <div class="state-cell-val">${esc(st.val)}</div>
+            </div>
+          `).join('')}
+        </div>
+        <div class="step-nav-row">
+          <div style="font-size:0.82rem;">
+            <span style="color:var(--ink-muted);">Certified by:</span>
+            <a href="${REPO}${cur.link}" target="_blank" rel="noopener" style="font-family:var(--font-mono);font-size:0.79rem;margin-left:0.35rem;">${esc(cur.theorem)}</a>
+          </div>
+          <div style="display:flex;gap:0.45rem;">
+            <button class="btn-secondary" type="button" id="stepPrev" ${activeStep === 0 ? 'disabled' : ''}>&larr; Prev</button>
+            <button class="btn-secondary" type="button" id="stepNext" ${activeStep === steps.length - 1 ? 'disabled' : ''}>Next &rarr;</button>
+          </div>
+        </div>
+      `;
+
+      document.getElementById('stepPrev').addEventListener('click', () => {
+        if (activeStep > 0) { activeStep--; renderProtocol(); }
+      });
+      document.getElementById('stepNext').addEventListener('click', () => {
+        if (activeStep < steps.length - 1) { activeStep++; renderProtocol(); }
+      });
     }
+
+    document.querySelectorAll('#modeTabs [data-mode]').forEach(tab => {
+      tab.addEventListener('click', () => {
+        activeMode = tab.getAttribute('data-mode');
+        activeStep = 0;
+        document.querySelectorAll('#modeTabs [data-mode]').forEach(t => {
+          const on = t === tab;
+          t.classList.toggle('active', on);
+          t.setAttribute('aria-selected', on ? 'true' : 'false');
+        });
+        renderProtocol();
+      });
+    });
+
+    // =========================================================================
+    // 3. COMPLETE 19-THEOREM VERIFICATION MATRIX
+    // =========================================================================
+    const THEOREMS = [
+      // Binary & Static Validation (3)
+      {
+        cat: 'binary',
+        name: 'checkerWasm_decode',
+        mode: 'Binary Bridge',
+        guarantee: 'Wasm.decodeModuleBytes checkerWasmBytes = some checkerModule (exact 1,073,073-byte committed Wasm64 binary).',
+        link: 'ConAguaWasm/Bridge/CheckerWasm.lean#L95'
+      },
+      {
+        cat: 'binary',
+        name: 'checkerModule_valid',
+        mode: 'Static Validation',
+        guarantee: 'Wasm.validateModule checkerModule = true — compiled 4,272-function Wasm64 module passes the in-Lean Wasm 3.0 type & index validator.',
+        link: 'ConAguaWasm/Bridge/CompareThreads.lean#L1630'
+      },
+      {
+        cat: 'binary',
+        name: 'checkerWasm_valid',
+        mode: 'Static Validation',
+        guarantee: 'Committed checkerWasmBytes decodes to a module mod with Wasm.validateModule mod = true.',
+        link: 'ConAguaWasm/Bridge/CompareThreads.lean#L1635'
+      },
+
+      // Single Sequential (4)
+      {
+        cat: 'single',
+        name: 'checkerWasm_accepts',
+        mode: 'Single Seq (ca_start)',
+        guarantee: 'status = 0 and return = acceptWord ⇒ ConAgua.Final.TwinAccepts [b].',
+        link: 'ConAguaWasm/Bridge/EndToEnd.lean#L336'
+      },
+      {
+        cat: 'single',
+        name: 'checkerWasm_model_exists',
+        mode: 'Single Seq (ca_start)',
+        guarantee: 'Acceptance ⇒ ConLeche parses [b], checkDeclsPure accepts, and ∃ model, ConLeche.IsModel V model.',
+        link: 'ConAguaWasm/Bridge/EndToEnd.lean#L365'
+      },
+      {
+        cat: 'single',
+        name: 'checkerWasm_no_False',
+        mode: 'Single Seq (ca_start)',
+        guarantee: 'Committed Wasm64 checker.wasm never accepts an export declaring a theorem of type False.',
+        link: 'ConAguaWasm/Bridge/EndToEnd.lean#L378'
+      },
+      {
+        cat: 'single',
+        name: 'checkerWasm_verdict',
+        mode: 'Single Seq (ca_start)',
+        guarantee: 'status = 2 with class 1 (reject) or 2 (decline) ⇒ ConAgua.Final.TwinVerdict [b] (k &&& 3).',
+        link: 'ConAguaWasm/Bridge/EndToEnd.lean#L387'
+      },
+
+      // Compare Sequential (4)
+      {
+        cat: 'compare',
+        name: 'checkerWasm_compare_accepts',
+        mode: 'Compare Seq (ca_start_c)',
+        guarantee: 'status = 0 and return = acceptWord ⇒ ConAgua.Final.TwinComparesAccepts bC bS.',
+        link: 'ConAguaWasm/Bridge/EndToEnd.lean#L426'
+      },
+      {
+        cat: 'compare',
+        name: 'checkerWasm_compare_model',
+        mode: 'Compare Seq (ca_start_c)',
+        guarantee: 'Acceptance ⇒ challenge bC parses under ConLeche and has a set-theoretic model ConLeche.IsModel V (whatever bS).',
+        link: 'ConAguaWasm/Bridge/EndToEnd.lean#L467'
+      },
+      {
+        cat: 'compare',
+        name: 'checkerWasm_compare_no_False',
+        mode: 'Compare Seq (ca_start_c)',
+        guarantee: 'Never accepts a challenge declaring a theorem of type False in --compare mode (whatever bS).',
+        link: 'ConAguaWasm/Bridge/EndToEnd.lean#L477'
+      },
+      {
+        cat: 'compare',
+        name: 'checkerWasm_compare_verdict',
+        mode: 'Compare Seq (ca_start_c)',
+        guarantee: 'status = 2 with class 1 or 2 ⇒ ConAgua.Final.TwinCompareVerdict bC bS (k &&& 3).',
+        link: 'ConAguaWasm/Bridge/EndToEnd.lean#L486'
+      },
+
+      // Single Parallel (4)
+      {
+        cat: 'threads',
+        name: 'checkerWasm_threads_accept',
+        mode: 'Parallel (ca_start_a + ca_check_b)',
+        guarantee: 'Phase A + isolated worker pool accepting all jobs ⇒ ConAgua.Final.TwinAcceptsPooled [b].',
+        link: 'ConAguaWasm/Bridge/EndToEnd.lean#L699'
+      },
+      {
+        cat: 'threads',
+        name: 'checkerWasm_threads_model',
+        mode: 'Parallel (ca_start_a + ca_check_b)',
+        guarantee: 'Parallel acceptance ⇒ ConLeche parses [b] and ∃ model, ConLeche.IsModel V model.',
+        link: 'ConAguaWasm/Bridge/EndToEnd.lean#L747'
+      },
+      {
+        cat: 'threads',
+        name: 'checkerWasm_threads_no_False',
+        mode: 'Parallel (ca_start_a + ca_check_b)',
+        guarantee: 'Parallel execution never accepts an export declaring a theorem of type False.',
+        link: 'ConAguaWasm/Bridge/EndToEnd.lean#L759'
+      },
+      {
+        cat: 'threads',
+        name: 'checkerWasm_threads_verdict',
+        mode: 'Parallel (ca_start_a + ca_check_b)',
+        guarantee: 'Phase A abort or earliest failing worker job jFail (all j < jFail accepted) ⇒ TwinVerdictPooled [b] (k &&& 3).',
+        link: 'ConAguaWasm/Bridge/EndToEnd.lean#L767'
+      },
+
+      // Compare Parallel (4)
+      {
+        cat: 'compare_threads',
+        name: 'checkerWasm_compare_threads_accept',
+        mode: 'Compare Parallel (ca_start_ac + 2-phase ca_check_b)',
+        guarantee: 'Two-phase Phase A + worker pool accepting all challenge & solution jobs ⇒ TwinComparesAcceptsPooled bC bS.',
+        link: 'ConAguaWasm/Bridge/CompareThreads.lean#L1412'
+      },
+      {
+        cat: 'compare_threads',
+        name: 'checkerWasm_compare_threads_model',
+        mode: 'Compare Parallel (ca_start_ac + 2-phase ca_check_b)',
+        guarantee: 'Parallel --compare acceptance ⇒ challenge bC parses and has ConLeche.IsModel V (whatever bS).',
+        link: 'ConAguaWasm/Bridge/CompareThreads.lean#L1472'
+      },
+      {
+        cat: 'compare_threads',
+        name: 'checkerWasm_compare_threads_no_False',
+        mode: 'Compare Parallel (ca_start_ac + 2-phase ca_check_b)',
+        guarantee: 'Parallel --compare never accepts a challenge declaring a theorem of type False (whatever bS).',
+        link: 'ConAguaWasm/Bridge/CompareThreads.lean#L1482'
+      },
+      {
+        cat: 'compare_threads',
+        name: 'checkerWasm_compare_threads_verdict',
+        mode: 'Compare Parallel (ca_start_ac + 2-phase ca_check_b)',
+        guarantee: 'Phase A abort or earliest failing challenge/solution job jFail (all j < jFail accepted) ⇒ TwinCompareVerdictPooled bC bS (k &&& 3).',
+        link: 'ConAguaWasm/Bridge/CompareThreads.lean#L1491'
+      }
+    ];
+
+    let activeCat = 'all';
+
+    function renderTheorems() {
+      const tbody = document.getElementById('theoremTableBody');
+      const rows = activeCat === 'all' ? THEOREMS : THEOREMS.filter(t => t.cat === activeCat);
+      tbody.innerHTML = rows.map(t => `
+        <tr>
+          <td class="thm-name">${esc(t.name)}</td>
+          <td class="thm-mode">${esc(t.mode)}</td>
+          <td>${esc(t.guarantee)}</td>
+          <td class="thm-axioms">✓ propext, choice, Quot.sound</td>
+          <td><a href="${REPO}${t.link}" target="_blank" rel="noopener" style="font-family:var(--font-mono);font-size:0.76rem;white-space:nowrap;">${esc(t.link.replace('ConAguaWasm/Bridge/', ''))}</a></td>
+        </tr>
+      `).join('');
+    }
+
+    document.querySelectorAll('#theoremFilters [data-cat]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        activeCat = btn.getAttribute('data-cat');
+        document.querySelectorAll('#theoremFilters [data-cat]').forEach(b => b.classList.toggle('active', b === btn));
+        renderTheorems();
+      });
+    });
+
+    // Boot interactive views
+    renderDag();
+    updateDagState();
+    renderInspector();
+    renderProtocol();
+    renderTheorems();
   </script>
 </body>
 </html>

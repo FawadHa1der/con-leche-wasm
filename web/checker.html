@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Live Wasm64 Checker — con-agua-wasm</title>
+  <meta name="description" content="Run the formally verified Wasm64 (WebAssembly 3.0 memory64 + multi-memory) Lean 4 proof checker locally in your browser with optional parallel Web Workers." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,500;0,6..72,600;1,6..72,400&display=swap" crossorigin="anonymous" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <nav class="site-nav" aria-label="Primary navigation">
+    <div class="site-nav-inner">
+      <a class="brand" href="./">
+        <span class="brand-name">con-agua-wasm</span>
+        <span class="brand-tag">Wasm64 Formal Verification</span>
+      </a>
+      <div class="nav-links">
+        <a class="nav-link" href="./">Proof Architecture</a>
+        <a class="nav-link active" href="./checker.html">Live Wasm64 Checker</a>
+        <a class="nav-link" href="https://github.com/FawadHa1der/con-leche-wasm" target="_blank" rel="noopener">GitHub Source</a>
+      </div>
+    </div>
+  </nav>
+
+  <main class="page-wrap narrow">
+    <header class="hero">
+      <p class="eyebrow">Client-Side WebAssembly 3.0 Execution · Zero Server Calls</p>
+      <h1>Live Wasm64 Proof Checker</h1>
+      <p class="hero-lead">
+        Verify Lean 4 NDJSON proof exports directly in your browser using the kernel-verified
+        <code>checker.wasm</code> binary (<code>memory64</code> + <code>multi-memory</code>,
+        208 isolated 64-bit linear memories, up to 16&nbsp;GiB per memory). Everything executes
+        locally inside dedicated Web Workers.
+      </p>
+
+      <div class="ledger-strip">
+        <div class="ledger-cell">
+          <div class="ledger-label">Wasm64 Engine</div>
+          <div class="ledger-value" id="engineStatus">Loading…</div>
+          <div class="ledger-sub" id="engineSub">WebAssembly 3.0</div>
+        </div>
+        <div class="ledger-cell">
+          <div class="ledger-label">Binary / Pins</div>
+          <div class="ledger-value" id="wasmSize">—</div>
+          <div class="ledger-sub" id="pinsSize">pins.bin: —</div>
+        </div>
+        <div class="ledger-cell">
+          <div class="ledger-label">checker.wasm SHA-256</div>
+          <div class="ledger-value" id="wasmHash">—</div>
+          <div class="ledger-sub">Live Web Crypto digest</div>
+        </div>
+        <div class="ledger-cell">
+          <div class="ledger-label">Parallel Workers</div>
+          <div class="ledger-value" id="isoStatus">—</div>
+          <div class="ledger-sub" id="isoSub">Checking COOP / COEP…</div>
+        </div>
+      </div>
+    </header>
+
+    <section class="checker-card" aria-label="Proof input and execution controls">
+      <div class="mode-tabs" role="tablist" aria-label="Verification mode">
+        <button class="mode-tab active" id="tabSingle" type="button" role="tab" aria-selected="true">
+          Single File (<code>ca_start</code> / <code>ca_start_a</code>)
+        </button>
+        <button class="mode-tab" id="tabCompare" type="button" role="tab" aria-selected="false">
+          Compare Challenge / Solution (<code>ca_start_c</code> / <code>ca_start_ac</code>)
+        </button>
+      </div>
+
+      <div id="paneSingle">
+        <label class="dropzone" id="dropSingle" for="fileSingle">
+          <input type="file" id="fileSingle" accept=".ndjson,.json,.gz" />
+          <div id="labelSingle">
+            Drop a <code>.ndjson</code> or <code>.ndjson.gz</code> proof export here, or click to select
+          </div>
+        </label>
+        <details style="margin-top: 0.9rem;">
+          <summary style="cursor: pointer; font-size: 0.86rem; color: var(--ink-secondary); font-weight: 500;">
+            Or paste raw NDJSON text
+          </summary>
+          <textarea class="paste-box" id="pasteSingle" placeholder='{"kind":"..."}'></textarea>
+        </details>
+      </div>
+
+      <div id="paneCompare" class="hidden">
+        <div class="compare-grid">
+          <label class="dropzone" id="dropChal" for="fileChal">
+            <input type="file" id="fileChal" accept=".ndjson,.json,.gz" />
+            <div id="labelChal">
+              <strong>Challenge</strong><br />
+              Drop or select <code>.ndjson[.gz]</code>
+            </div>
+          </label>
+          <label class="dropzone" id="dropSol" for="fileSol">
+            <input type="file" id="fileSol" accept=".ndjson,.json,.gz" />
+            <div id="labelSol">
+              <strong>Solution</strong><br />
+              Drop or select <code>.ndjson[.gz]</code>
+            </div>
+          </label>
+        </div>
+      </div>
+
+      <div class="controls-row">
+        <div class="worker-select-wrap">
+          <label for="jobsSelect"><strong>Worker pool (<code>--jobs</code>):</strong></label>
+          <select class="worker-select" id="jobsSelect">
+            <option value="1">1 (Sequential worker)</option>
+            <option value="2">2 (Parallel Phase B)</option>
+            <option value="4" selected>4 (Parallel Phase B)</option>
+            <option value="8">8 (Parallel Phase B)</option>
+          </select>
+          <span id="runHint" style="font-size: 0.82rem; color: var(--ink-muted);"></span>
+        </div>
+
+        <button class="btn-primary" id="runBtn" type="button" disabled>Verify Proof</button>
+      </div>
+
+      <div class="progress-bar-wrap" id="progressWrap" aria-live="polite">
+        <div class="progress-track">
+          <div class="progress-fill" id="progressFill"></div>
+        </div>
+        <div class="progress-text" id="progressText">Starting verification…</div>
+      </div>
+    </section>
+
+    <section class="verdict-box" id="verdictBox" aria-live="polite">
+      <div class="verdict-title" id="verdictTitle"></div>
+      <div class="verdict-detail" id="verdictDetail"></div>
+      <div class="verdict-meta" id="verdictMeta"></div>
+    </section>
+
+    <section class="checker-card">
+      <h2 style="font-family: var(--font-serif); font-size: 1.25rem; margin: 0 0 0.5rem;">
+        What an <code>ACCEPT</code> Verdict Certifies
+      </h2>
+      <p style="margin: 0 0 0.65rem; font-size: 0.9rem; color: var(--ink-secondary);">
+        This page executes the exact <code>1,073,073</code>-byte Wasm64 binary proved inside Lean&nbsp;4's kernel
+        (zero <code>sorry</code>, zero <code>native_decide</code>, axioms strictly
+        <code>[propext, Classical.choice, Quot.sound]</code>). Every one of the four execution modes
+        (sequential single-file, sequential <code>--compare</code>, parallel single-file, and parallel
+        <code>--compare</code>) is covered by end-to-end soundness, set-theoretic model existence
+        (<code>ConLeche.IsModel V</code>), no-<code>False</code>, and verdict theorems stated directly on
+        <code>checkerWasmBytes</code>.
+      </p>
+      <p style="margin: 0; font-size: 0.88rem; color: var(--ink-secondary);">
+        Inspect the complete proof DAG, TCB boundary, and Lean source line links in the
+        <a href="./">Proof Architecture Explorer &rarr;</a>
+      </p>
+    </section>
+
+    <footer class="site-footer">
+      <div><code>con-agua-wasm</code> · Client-side Wasm64 verifier (Chrome 133+, Firefox 134+, Edge 133+)</div>
+      <div>
+        <a href="./">Proof Explorer</a> ·
+        <a href="https://github.com/FawadHa1der/con-leche-wasm" target="_blank" rel="noopener">Repository</a>
+      </div>
+    </footer>
+  </main>
+
+  <script type="module">
+    import {
+      ConAguaWasmChecker,
+      canUseParallelWorkers,
+      canUseWebWorker,
+      maybeGunzip,
+    } from './checker.mjs';
+
+    const statusEl = document.getElementById('engineStatus');
+    const engineSubEl = document.getElementById('engineSub');
+    const wasmSizeEl = document.getElementById('wasmSize');
+    const pinsSizeEl = document.getElementById('pinsSize');
+    const wasmHashEl = document.getElementById('wasmHash');
+    const isoStatusEl = document.getElementById('isoStatus');
+    const isoSubEl = document.getElementById('isoSub');
+    const jobsSelect = document.getElementById('jobsSelect');
+    const runBtn = document.getElementById('runBtn');
+    const runHint = document.getElementById('runHint');
+    const progressWrap = document.getElementById('progressWrap');
+    const progressFill = document.getElementById('progressFill');
+    const progressText = document.getElementById('progressText');
+    const verdictBox = document.getElementById('verdictBox');
+    const verdictTitle = document.getElementById('verdictTitle');
+    const verdictDetail = document.getElementById('verdictDetail');
+    const verdictMeta = document.getElementById('verdictMeta');
+
+    const tabSingle = document.getElementById('tabSingle');
+    const tabCompare = document.getElementById('tabCompare');
+    const paneSingle = document.getElementById('paneSingle');
+    const paneCompare = document.getElementById('paneCompare');
+
+    let checker = null;
+    let mode = 'single';
+    let busy = false;
+    let singleBytes = null;
+    let chalBytes = null;
+    let solBytes = null;
+
+    const parallelAvail = canUseParallelWorkers();
+    const workerAvail = canUseWebWorker();
+
+    if (parallelAvail) {
+      const cores = navigator.hardwareConcurrency || 4;
+      isoStatusEl.textContent = 'Enabled';
+      isoStatusEl.style.color = 'var(--verified)';
+      isoSubEl.textContent = `COOP/COEP + SharedArrayBuffer (${cores} cores)`;
+    } else if (workerAvail) {
+      isoStatusEl.textContent = 'Single Worker';
+      isoStatusEl.style.color = 'var(--tcb)';
+      isoSubEl.textContent = 'No crossOriginIsolated; auto fallback';
+      jobsSelect.value = '1';
+    } else {
+      isoStatusEl.textContent = 'Main Thread';
+      isoSubEl.textContent = 'Web Workers unavailable';
+      jobsSelect.value = '1';
+    }
+
+    function fmtBytes(n) {
+      if (n < 1024) return `${n} B`;
+      if (n < 1048576) return `${(n / 1024).toFixed(1)} KiB`;
+      return `${(n / 1048576).toFixed(2)} MiB`;
+    }
+
+    function updateReady() {
+      const paste = document.getElementById('pasteSingle').value.trim();
+      const ready =
+        !busy &&
+        checker !== null &&
+        (mode === 'single'
+          ? singleBytes !== null || paste.length > 0
+          : chalBytes !== null && solBytes !== null);
+      runBtn.disabled = !ready;
+    }
+
+    function wireDrop(zoneId, inputId, labelId, onBytes) {
+      const zone = document.getElementById(zoneId);
+      const input = document.getElementById(inputId);
+      const label = document.getElementById(labelId);
+      const loadFile = async (file) => {
+        if (!file) return;
+        try {
+          const raw = new Uint8Array(await file.arrayBuffer());
+          const bytes = await maybeGunzip(file.name, raw);
+          onBytes(bytes);
+          label.textContent = '';
+          const strong = document.createElement('strong');
+          strong.textContent = file.name;
+          label.append(strong, ` (${fmtBytes(bytes.byteLength)})`);
+          updateReady();
+        } catch (err) {
+          label.textContent = `Error reading ${file.name}: ${err.message}`;
+        }
+      };
+      input.addEventListener('change', () => loadFile(input.files[0]));
+      zone.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        zone.classList.add('drag');
+      });
+      zone.addEventListener('dragleave', () => zone.classList.remove('drag'));
+      zone.addEventListener('drop', (e) => {
+        e.preventDefault();
+        zone.classList.remove('drag');
+        if (e.dataTransfer.files[0]) loadFile(e.dataTransfer.files[0]);
+      });
+    }
+
+    wireDrop('dropSingle', 'fileSingle', 'labelSingle', (b) => { singleBytes = b; });
+    wireDrop('dropChal', 'fileChal', 'labelChal', (b) => { chalBytes = b; });
+    wireDrop('dropSol', 'fileSol', 'labelSol', (b) => { solBytes = b; });
+    document.getElementById('pasteSingle').addEventListener('input', updateReady);
+
+    tabSingle.addEventListener('click', () => {
+      mode = 'single';
+      tabSingle.classList.add('active');
+      tabSingle.setAttribute('aria-selected', 'true');
+      tabCompare.classList.remove('active');
+      tabCompare.setAttribute('aria-selected', 'false');
+      paneSingle.classList.remove('hidden');
+      paneCompare.classList.add('hidden');
+      updateReady();
+    });
+
+    tabCompare.addEventListener('click', () => {
+      mode = 'compare';
+      tabCompare.classList.add('active');
+      tabCompare.setAttribute('aria-selected', 'true');
+      tabSingle.classList.remove('active');
+      tabSingle.setAttribute('aria-selected', 'false');
+      paneCompare.classList.remove('hidden');
+      paneSingle.classList.add('hidden');
+      updateReady();
+    });
+
+    runBtn.addEventListener('click', async () => {
+      if (!checker || busy) return;
+      busy = true;
+      updateReady();
+      verdictBox.className = 'verdict-box';
+      progressWrap.classList.add('show');
+      progressFill.style.width = '8%';
+      progressText.textContent = 'Dispatching Wasm64 worker…';
+      runHint.textContent = 'Running…';
+
+      const jobs = Number(jobsSelect.value) || 1;
+      try {
+        const inBytes =
+          mode === 'single'
+            ? singleBytes || new TextEncoder().encode(document.getElementById('pasteSingle').value)
+            : chalBytes;
+        const sol = mode === 'compare' ? solBytes : null;
+
+        const r = await checker.checkAsync({
+          inBytes,
+          solBytes: sol,
+          jobs,
+          onProgress: (ev) => {
+            if (ev.stage === 'single') {
+              progressFill.style.width = '35%';
+              progressText.textContent = `Running sequential Wasm64 ${mode === 'compare' ? 'ca_start_c' : 'ca_start'} in dedicated Web Worker…`;
+            } else if (ev.stage === 'phaseA') {
+              progressFill.style.width = '25%';
+              progressText.textContent = `Phase A (${mode === 'compare' ? 'ca_start_ac' : 'ca_start_a'}): parsing, indexing, and freezing shared buffer…`;
+            } else if (ev.stage === 'phaseB') {
+              const pct = ev.total > 0 ? Math.min(100, 30 + Math.round((ev.done / ev.total) * 70)) : 95;
+              progressFill.style.width = `${pct}%`;
+              progressText.textContent = `Phase B (ca_check_b): ${ev.done} / ${ev.total} jobs across ${ev.workers} isolated Wasm64 workers`;
+            }
+          },
+        });
+
+        progressFill.style.width = '100%';
+        verdictBox.className = `verdict-box show ${r.kind}`;
+        verdictTitle.textContent = r.label;
+        verdictDetail.textContent = r.detail;
+        const jobSummary =
+          r.totalJobs !== undefined ? ` | jobs=${r.totalJobs}` : '';
+        const sizeSummary =
+          mode === 'single'
+            ? `input=${fmtBytes(r.inputBytes)}`
+            : `chal=${fmtBytes(r.challengeBytes)} | sol=${fmtBytes(r.solutionBytes)}`;
+        verdictMeta.textContent =
+          `exec=${r.executionMode} (workers=${r.workersUsed}) | exit=${r.exitCode} | status=${r.status}${jobSummary} | ${sizeSummary} | time=${r.elapsedMs.toFixed(1)} ms`;
+      } catch (err) {
+        verdictBox.className = 'verdict-box show error';
+        verdictTitle.textContent = 'TRAP / ERROR';
+        verdictDetail.textContent = err.message;
+        verdictMeta.textContent = '';
+      } finally {
+        busy = false;
+        runHint.textContent = '';
+        progressWrap.classList.remove('show');
+        updateReady();
+      }
+    });
+
+    try {
+      checker = await ConAguaWasmChecker.load();
+      statusEl.textContent = 'Wasm64 Ready';
+      statusEl.style.color = 'var(--verified)';
+      engineSubEl.textContent = '208 memory64 arenas (16 GiB max)';
+      wasmSizeEl.textContent = fmtBytes(checker.wasmBytes.byteLength);
+      pinsSizeEl.textContent = `pins.bin: ${fmtBytes(checker.pinsBytes.byteLength)}`;
+      wasmHashEl.textContent = checker.sha256.slice(0, 14) + '…';
+      wasmHashEl.title = checker.sha256;
+      updateReady();
+    } catch (err) {
+      statusEl.textContent = 'Load Failed';
+      statusEl.style.color = 'var(--rej)';
+      engineSubEl.textContent = 'Requires Wasm64 browser';
+      runHint.textContent = err.message;
+    }
+  </script>
+</body>
+</html>

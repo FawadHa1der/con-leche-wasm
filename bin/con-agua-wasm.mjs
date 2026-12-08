@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 // Node.js CLI harness for con-agua-wasm (zero external npm dependencies).
+// Streams inputs directly into Wasm64 (memory64 + multi-memory) in 64 MiB chunks,
+// supporting proof files up to Wasm64's 16 GiB per-memory ceiling without Node's 2 GiB Buffer cap.
 // Exact exit codes and stdout formatting matching ConAgua/main.c:
 //   0: accept
 //   1: rejected[: <reason>]
@@ -10,36 +12,18 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Worker } from 'node:worker_threads';
+import {
+  ACCEPT,
+  HIGH_BIT,
+  openInputSpec,
+  loadInputSpecIntoMem,
+  extractFrozenBufferShared,
+} from './io.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '..');
 const WORKER_URL = new URL('./worker.mjs', import.meta.url);
-
-const PAGE_SIZE = 65536;
-const ACCEPT = 0x414343455054n;
-const HIGH_BIT = 1n << 63n;
-const CAP_WORDS = 1n << 31n;
 const WORKER_STACK_MB = 256;
-
-function growMem(mem, delta) {
-  try {
-    return mem.grow(BigInt(delta));
-  } catch (err) {
-    if (err instanceof TypeError) {
-      return mem.grow(delta);
-    }
-    throw err;
-  }
-}
-
-function loadHostBytes(mem, bytes) {
-  const needPages = Math.ceil(bytes.byteLength / PAGE_SIZE);
-  const curPages = mem.buffer.byteLength / PAGE_SIZE;
-  if (needPages > curPages) {
-    growMem(mem, needPages - curPages);
-  }
-  new Uint8Array(mem.buffer, 0, bytes.byteLength).set(bytes);
-}
 
 function isStackOverflow(err) {
   return err instanceof RangeError && /call stack/i.test(err.message);
@@ -73,13 +57,6 @@ function runWorkerOnce(workerData) {
       }
     });
   });
-}
-
-function readInput(filePath) {
-  if (filePath === '-') {
-    return fs.readFileSync(0);
-  }
-  return fs.readFileSync(filePath);
 }
 
 function loadReasons() {
@@ -140,48 +117,43 @@ function usage(prog) {
   return 3;
 }
 
-async function runPhaseA(mod, inBytes, solBytes, pinsBytes) {
+async function runPhaseA(mod, inSpec, solSpec, pinsSpec) {
   try {
     const inst = new WebAssembly.Instance(mod);
     const { ca_start_a, ca_start_ac, mem_in, mem_pb, mem_sol, mem_out, status } = inst.exports;
-    loadHostBytes(mem_in, inBytes);
-    loadHostBytes(mem_pb, pinsBytes);
+    const inLen = loadInputSpecIntoMem(mem_in, inSpec);
+    const pinsLen = loadInputSpecIntoMem(mem_pb, pinsSpec);
     let rawRes;
-    if (solBytes !== null) {
-      loadHostBytes(mem_sol, solBytes);
-      rawRes = ca_start_ac(
-        BigInt(inBytes.byteLength),
-        BigInt(solBytes.byteLength),
-        BigInt(pinsBytes.byteLength)
-      );
+    if (solSpec !== null) {
+      const solLen = loadInputSpecIntoMem(mem_sol, solSpec);
+      rawRes = ca_start_ac(inLen, solLen, pinsLen);
     } else {
-      rawRes = ca_start_a(BigInt(inBytes.byteLength), BigInt(pinsBytes.byteLength));
+      rawRes = ca_start_a(inLen, pinsLen);
     }
     const res = BigInt.asUintN(64, rawRes);
     const st = status.value >>> 0;
     if (!(st === 0 && res >= HIGH_BIT)) {
       return { ok: true, status: st, res, hasBuf: false };
     }
-    const outBytesAvail = mem_out.buffer.byteLength;
-    if (outBytesAvail < 16) {
+    const extracted = extractFrozenBufferShared(mem_out);
+    if (!extracted.valid) {
       return { ok: true, status: 2, res: 0n, hasBuf: false };
     }
-    const outWords = new BigUint64Array(mem_out.buffer);
-    const lenWords = outWords[1];
-    if (lenWords < 6n || lenWords > CAP_WORDS) {
-      return { ok: true, status: 2, res: 0n, hasBuf: false };
-    }
-    const bufByteLen = Number(lenWords) * 8;
-    const bufBytes = new Uint8Array(bufByteLen);
-    const copyLen = Math.min(bufByteLen, outBytesAvail);
-    bufBytes.set(new Uint8Array(mem_out.buffer, 0, copyLen));
-    return { ok: true, status: st, res, hasBuf: true, lenWords, bufBytes };
+    return {
+      ok: true,
+      status: st,
+      res,
+      hasBuf: true,
+      lenWords: extracted.lenWords,
+      bufTotalBytes: extracted.totalBytes,
+      bufSlices: extracted.slices,
+    };
   } catch (err) {
     if (!isStackOverflow(err)) {
       return { ok: false, message: err instanceof Error ? err.message : String(err) };
     }
     // Deep-stack fallback in a dedicated 256 MiB worker thread
-    const msg = await runWorkerOnce({ mode: 'phaseA', module: mod, inBytes, solBytes, pinsBytes });
+    const msg = await runWorkerOnce({ mode: 'phaseA', module: mod, inSpec, solSpec, pinsSpec });
     if (!msg.ok) return msg;
     return {
       ok: true,
@@ -189,18 +161,19 @@ async function runPhaseA(mod, inBytes, solBytes, pinsBytes) {
       res: BigInt(msg.res),
       hasBuf: !!msg.hasBuf,
       lenWords: msg.lenWords ? BigInt(msg.lenWords) : 0n,
-      bufBytes: msg.bufBytes || null,
+      bufTotalBytes: msg.bufTotalBytes || 0,
+      bufSlices: msg.bufSlices || null,
     };
   }
 }
 
-async function runParallel(mod, jobs, inBytes, solBytes, pinsBytes, reasons, quiet) {
-  const phaseA = await runPhaseA(mod, inBytes, solBytes, pinsBytes);
+async function runParallel(mod, jobs, inSpec, solSpec, pinsSpec, reasons, quiet) {
+  const phaseA = await runPhaseA(mod, inSpec, solSpec, pinsSpec);
   if (!phaseA.ok) {
     process.stderr.write(`error: wasm phase A failed: ${phaseA.message}\n`);
     return 3;
   }
-  const { status: st, res, hasBuf, lenWords, bufBytes } = phaseA;
+  const { status: st, res, hasBuf, lenWords, bufTotalBytes, bufSlices } = phaseA;
   if (!hasBuf || !(st === 0 && res >= HIGH_BIT)) {
     return printVerdict(st, res, reasons, quiet);
   }
@@ -218,7 +191,8 @@ async function runParallel(mod, jobs, inBytes, solBytes, pinsBytes, reasons, qui
       runWorkerOnce({
         mode: 'phaseB',
         module: mod,
-        bufBytes,
+        bufSlices,
+        bufTotalBytes,
         bufWords: lenWords.toString(),
         totalJobs: totalJobs.toString(),
         ctrlBuf,
@@ -250,22 +224,18 @@ async function runParallel(mod, jobs, inBytes, solBytes, pinsBytes, reasons, qui
   return printVerdict(0, ACCEPT, reasons, quiet);
 }
 
-async function runSingle(mod, inBytes, solBytes, pinsBytes, reasons, quiet) {
+async function runSingle(mod, inSpec, solSpec, pinsSpec, reasons, quiet) {
   try {
     const inst = new WebAssembly.Instance(mod);
     const { ca_start, ca_start_c, mem_in, mem_pb, mem_sol, status } = inst.exports;
-    loadHostBytes(mem_in, inBytes);
-    loadHostBytes(mem_pb, pinsBytes);
+    const inLen = loadInputSpecIntoMem(mem_in, inSpec);
+    const pinsLen = loadInputSpecIntoMem(mem_pb, pinsSpec);
     let rawRes;
-    if (solBytes !== null) {
-      loadHostBytes(mem_sol, solBytes);
-      rawRes = ca_start_c(
-        BigInt(inBytes.byteLength),
-        BigInt(solBytes.byteLength),
-        BigInt(pinsBytes.byteLength)
-      );
+    if (solSpec !== null) {
+      const solLen = loadInputSpecIntoMem(mem_sol, solSpec);
+      rawRes = ca_start_c(inLen, solLen, pinsLen);
     } else {
-      rawRes = ca_start(BigInt(inBytes.byteLength), BigInt(pinsBytes.byteLength));
+      rawRes = ca_start(inLen, pinsLen);
     }
     const res = BigInt.asUintN(64, rawRes);
     const st = status.value >>> 0;
@@ -276,7 +246,7 @@ async function runSingle(mod, inBytes, solBytes, pinsBytes, reasons, quiet) {
       return 3;
     }
     // Deep-stack fallback in a dedicated 256 MiB worker thread
-    const msg = await runWorkerOnce({ mode: 'single', module: mod, inBytes, solBytes, pinsBytes });
+    const msg = await runWorkerOnce({ mode: 'single', module: mod, inSpec, solSpec, pinsSpec });
     if (!msg.ok) {
       process.stderr.write(`error: wasm execution failed: ${msg.message}\n`);
       return 3;
@@ -347,13 +317,13 @@ async function main() {
     fileA = fargs[0];
   }
 
-  let wasmBytes, pinsBytes, inBytes, solBytes = null;
+  let wasmBytes, pinsSpec, inSpec, solSpec = null;
   try {
     wasmBytes = fs.readFileSync(wasmPath);
-    pinsBytes = fs.readFileSync(pinsPath);
-    inBytes = readInput(fileA);
+    pinsSpec = openInputSpec(pinsPath);
+    inSpec = openInputSpec(fileA);
     if (fileB !== null) {
-      solBytes = readInput(fileB);
+      solSpec = openInputSpec(fileB);
     }
   } catch (err) {
     process.stderr.write(`error: ${err.message}\n`);
@@ -369,11 +339,11 @@ async function main() {
   }
 
   if (jobs > 1) {
-    const code = await runParallel(mod, jobs, inBytes, solBytes, pinsBytes, reasons, quiet);
+    const code = await runParallel(mod, jobs, inSpec, solSpec, pinsSpec, reasons, quiet);
     process.exit(code);
   }
 
-  const code = await runSingle(mod, inBytes, solBytes, pinsBytes, reasons, quiet);
+  const code = await runSingle(mod, inSpec, solSpec, pinsSpec, reasons, quiet);
   process.exit(code);
 }
 

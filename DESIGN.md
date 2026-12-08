@@ -1,29 +1,28 @@
 # `con-agua-wasm` Architecture & Formal Verification Design
 
-`con-agua-wasm` compiles the formally verified Lean 4 proof checker [`ConAgua`](https://github.com/leanprover/con-agua) from its structured imperative IR (`L`) directly to a self-contained **Wasm64 (WebAssembly 3.0 `memory64` + `multi-memory`)** binary (`checker.wasm`), with end-to-end soundness and verdict proofs verified completely inside Lean 4's kernel.
+`con-agua-wasm` compiles the formally verified Lean 4 proof checker [`ConAgua`](https://github.com/leanprover/con-agua) from its structured imperative IR (`L`) directly to a self-contained **Wasm64 (WebAssembly 3.0 `memory64` + `multi-memory`)** binary (`checker.wasm`), with end-to-end soundness, verdict, and static-validation proofs verified completely inside Lean 4's kernel.
 
 ---
 
 ## 1. End-to-End Verification Chain & Trusted Computing Base (TCB)
 
-Every one of the 12 top-level theorems in `ConAguaWasm/Bridge/EndToEnd.lean` is stated directly on the committed Wasm64 binary bytes `checkerWasmBytes` (embedded as a kernel literal from `checker.wasm`), looking up exports strictly by their Wasm export names (`"mem_in"`, `"mem_pb"`, `"mem_sol"`, `"mem_out"`, `"mem_buf"`, `"status"`, `"ca_start"`, `"ca_start_c"`, `"ca_start_a"`, `"ca_check_b"`):
+All **16 end-to-end soundness and verdict theorems** (`ConAguaWasm/Bridge/EndToEnd.lean` + `ConAguaWasm/Bridge/CompareThreads.lean`) and the **in-Lean static validation theorem** (`checkerWasm_valid`) are stated directly on the committed Wasm64 binary bytes `checkerWasmBytes` (embedded as a kernel literal from `checker.wasm`), looking up exports strictly by their Wasm export names (`"mem_in"`, `"mem_pb"`, `"mem_sol"`, `"mem_out"`, `"mem_buf"`, `"status"`, `"ca_start"`, `"ca_start_c"`, `"ca_start_a"`, `"ca_start_ac"`, `"ca_check_b"`):
 
-```
-committed Wasm64 checker.wasm (1,073,073 bytes; 208 memory64 memories)
-   │  Wasm.decodeModuleBytes checkerWasmBytes = some checkerModule
-   │  (proven in Lean's kernel via CheckerWasm.lean + Wasm.Roundtrip)
-   ▼
-checkerModule : Wasm.Module
-   │  DriverProof.lean (ca_start, ca_start_c, ca_start_a, ca_check_b)
-   │  + StmtProof / ExprProof / HelpersProof / BinWfProof / DriverInit
-   ▼
-L.run L.Checker.checkerProgI (abiFuel - 1) "check" [] m
-   │  ConAgua.Checker.checkerProgI_refines
-   ▼
-L.run L.Checker.checkerProg abiFuel "check" [] m
-   │  ConAgua.Final.{Twin, TwinPooled, CompareTwinSeq, TwinVerdict}
-   ▼
-ConLeche.Frontend.parseChunks + ConLeche.checkDeclsPure + ConLeche.IsModel V
+```mermaid
+flowchart TD
+  BIN["Committed checker.wasm (1,073,073 B, 208 memory64 memories)"]
+  DEC["CheckerWasm.lean + Wasm.Roundtrip\nWasm.decodeModuleBytes checkerWasmBytes = some checkerModule"]
+  VAL["Wasm.Validate + ValidateProof.lean\nWasm.validateModule checkerModule = true"]
+  MOD["checkerModule : Wasm.Module"]
+  DRV["DriverProof.lean + DriverProofCompare.lean\nca_start, ca_start_c, ca_start_a, ca_start_ac, ca_check_b\n+ StmtProof / ExprProof / HelpersProof / BinWfProof / DriverInit"]
+  LIR["L.run L.Checker.checkerProgI (abiFuel - 1) check"]
+  REF["ConAgua.Checker.checkerProgI_refines\nL.run L.Checker.checkerProg abiFuel check"]
+  FIN["ConAgua.Final.{Twin, TwinPooled, CompareTwinSeq, CompareTwinThr, TwinVerdict}"]
+  SPEC["ConLeche.Frontend.parseChunks + ConLeche.checkDeclsPure\n+ ConLeche.IsModel V + no False theorem"]
+
+  BIN --> DEC --> MOD
+  MOD --> VAL
+  MOD --> DRV --> LIR --> REF --> FIN --> SPEC
 ```
 
 ### Trusted Computing Base
@@ -32,10 +31,11 @@ To trust the verdicts of `checker.wasm`, you need only trust:
 2. **`con-leche`'s kernel specification** (`ConLeche.Frontend.parseChunks`, `ConLeche.checkDeclsPure`, `ConLeche.SetTheory`, `ConLeche.IsModel`, `ConLeche.jsonWithTheoremFalse`).
 3. **Our WebAssembly 3.0 (`memory32` + `memory64` + `multi-memory`) formal semantics & binary decoder** (`ConAguaWasm/Wasm/{Syntax,Semantics,Decode}.lean`), cross-checked by:
    - verified encoder/decoder roundtrip (`Wasm.Roundtrip`: `decodeModuleBytes (encodeModuleBytes m) = some m`),
-   - dual independent validators (`wasm-validate --enable-memory64 --enable-multi-memory` from `wabt` AND V8's `WebAssembly.validate`),
+   - in-Lean Wasm 3.0 static type/limit/mutability/export/data/alignment validator (`Wasm.Validate` + `ValidateProof.lean`: `validateModule checkerModule = true`),
+   - dual independent external validators (`wasm-validate --enable-memory64 --enable-multi-memory` from `wabt` AND V8's `WebAssembly.validate`),
    - binary Section `0x05`/`0x0B` verification confirming all 208 memories have flag `0x05` (`memory64` with max) and the active ROM data segment uses `i64.const 0; end` (`0x42 0x00 0x0B`),
    - differential testing (`ConAguaWasm/Test/DiffEmit.lean` + `tests/diff_wasm.mjs`) comparing `L.run`, formal `Wasm.invokeExport`, and live Node/V8 execution on a Wasm64 multi-memory module.
-4. **The host Wasm64 engine** (e.g., Node.js ≥ 22 V8 or a Wasm64 browser) and the small host harness (`bin/con-agua-wasm.mjs` + `bin/worker.mjs` or `web/checker.mjs`) that copies inputs into `"mem_in"`/`"mem_sol"`/`"mem_pb"`, invokes the exported driver, and reads `"status"` + return value (plus `"mem_out"` → `"mem_buf"` for `--jobs=N`).
+4. **The host Wasm64 engine** (e.g., Node.js ≥ 22 V8 or a Wasm64 browser) and the small host harness (`bin/con-agua-wasm.mjs` + `bin/io.mjs` + `bin/worker.mjs` or `web/checker.mjs` + `web/worker.mjs`) that copies inputs into `"mem_in"`/`"mem_sol"`/`"mem_pb"`, invokes the exported driver, and reads `"status"` + return value (plus `"mem_out"` → `"mem_buf"` for `--jobs=N`).
 
 ---
 
@@ -43,9 +43,10 @@ To trust the verdicts of `checker.wasm`, you need only trust:
 
 | Module | Role |
 |---|---|
-| `Wasm/Syntax.lean` | Core Wasm 3.0 AST supporting both `memory32` and `memory64` (`is64 : Bool` on `Limits`, `DataSeg`, and `MemInst`): `ValType` (`i32`/`i64`), `Val`, `FuncType`, `MemArg` (multi-memory `memIdx` + `align` + 64-bit `offset`), `Instr` (control, locals, globals, multi-memory loads/stores/size/grow/copy/fill, 32/64-bit integer ALU & signed/unsigned shifts/div/rem/rotations/clz/ctz/popcnt/conversions), `Func`, `Limits` (`min`/`max`/`is64`), `Global`, `Export`, `DataSeg` (`memIdx`/`is64`/`offset`/`init`), `Module`. |
-| `Wasm/Semantics.lean` | Deterministic big-step fuel-indexed operational semantics (`evalInstr`, `evalSeq`, `evalCall`, `instantiate`, `invokeExport`) parameterized by `GrowOracle : Nat → Nat → Nat → Bool`. Memory address/size/grow operations dispatch on `mem.is64`: `memory32` uses `Val.i32` (`maxPages32 = 65536`, OOM sentinel `0xFFFFFFFF`), while `memory64` uses native `Val.i64` (`maxPages64 = 2^48`, OOM sentinel `0xFFFFFFFFFFFFFFFF`), and `memory.copy` handles arbitrary 32/64-bit source/dest combinations via `memAddrNat` (for `n`, `i64` if either memory is 64-bit). |
-| `Wasm/Encode.lean` | Standards-compliant Wasm 3.0 binary encoder: `encodeULEB` / `encodeSLEB32` / `encodeSLEB64`, `Limits` flags (`0x00`/`0x01` for `memory32`, `0x04`/`0x05` for `memory64`, with 64-bit ULEB128 limits), multi-memory `memarg` encoding (`align \| 0x40` followed by `memIdx` when `memIdx ≠ 0`, 64-bit ULEB128 offset), two-byte `0xFC` bulk-memory prefix (`memory.copy` / `memory.fill`), active data segments with `i32.const` (`0x41`) or `i64.const` (`0x42`) offset expressions according to `is64`, and all standard sections. |
+| `Wasm/Syntax.lean` | Core Wasm 3.0 AST supporting both `memory32` and `memory64` (`is64 : Bool` on `Limits`, `DataSeg`, and `MemInst`): `ValType` (`i32`/`i64`), `Val`, `FuncType`, `MemArg` (multi-memory `memIdx` + `align` + 64-bit `offset`), exact 62-instruction `Instr` subset (`unreachable`, `nop`, `block`, `loop`, `if_`, `br`, `br_if`, `ret`, `call`, `drop`, `local_{get,set,tee}`, `global_{get,set}`, `i64_load`, `i32_load8_u`, `i64_load8_u`, `i64_load32_u`, `i64_store`, `i32_store8`, `i64_store8`, `i64_store32`, `memory_size`, `memory_grow`, `i32_const`, `i64_const`, `i32_{eqz,eq,ne,lt_u,gt_u,le_u,ge_u,add,sub,mul,and,or,shl,shr_u}`, `i64_{eqz,eq,ne,lt_s,lt_u,gt_s,gt_u,le_s,le_u,ge_s,ge_u,add,sub,mul,and,or,xor,shl,shr_u}`, `i32_wrap_i64`, `i64_extend_i32_u`), `Func`, `Limits` (`min`/`max`/`is64`), `Global`, `Export`, `DataSeg` (`memIdx`/`is64`/`offset`/`init`), `Module`. |
+| `Wasm/Semantics.lean` | Deterministic big-step fuel-indexed operational semantics (`evalInstr`, `evalSeq`, `evalCall`, `instantiate`, `invokeExport`) parameterized by `GrowOracle : Nat → Nat → Nat → Bool`. Memory address/size/grow operations dispatch on `mem.is64`: `memory32` uses `Val.i32` (`maxPages32 = 65536`, OOM sentinel `0xFFFFFFFF`), while `memory64` uses native `Val.i64` (`maxPages64 = 2^48`, OOM sentinel `0xFFFFFFFFFFFFFFFF`). |
+| `Wasm/Validate.lean` | Complete WebAssembly 3.0 (`memory32` + `memory64` + `multi-memory`) static type, limits, global mutability, export uniqueness/bounds, data-segment addressing, natural alignment, and polymorphic unreachable stack validator (`validateModule : Module → Bool`). |
+| `Wasm/Encode.lean` | Standards-compliant Wasm 3.0 binary encoder: `encodeULEB` / `encodeSLEB32` / `encodeSLEB64`, `Limits` flags (`0x00`/`0x01` for `memory32`, `0x04`/`0x05` for `memory64`, with 64-bit ULEB128 limits), multi-memory `memarg` encoding (`align \| 0x40` followed by `memIdx` when `memIdx ≠ 0`, 64-bit ULEB128 offset), active data segments with `i32.const` (`0x41`) or `i64.const` (`0x42`) offset expressions according to `is64`, and all standard sections. |
 | `Wasm/Decode.lean` | Total parser for Wasm 3.0 (`memory32` + `memory64` + `multi-memory`) binary modules (`decodeModuleBytes : ByteArray → Option Module`). |
 | `Wasm/Roundtrip.lean` | Complete formal proof of `decodeModuleBytes_encodeModuleBytes : decodeModuleBytes (encodeModuleBytes m) = some m` covering both `is64 = false` and `is64 = true` (zero `sorry`, zero `native_decide`). |
 
@@ -74,7 +75,8 @@ Each `L` array maps to its own isolated Wasm64 (`is64 := true`, limits flag `0x0
 In native `ConAgua` (`main.c`), Phase B worker threads map the frozen Phase A arenas read-only with `mprotect(PROT_READ)`. WebAssembly has no `mprotect`, so `con-agua-wasm` enforces the identical invariant **inside the verified Wasm64 module itself**:
 - A mutable global `gFrozenRO : i32` (initially `0`, set to `1` by `ca_check_b` after unpacking `mem_buf` into the frozen arenas) guards every store helper targeting any memory in `cfg.frozenIds` (and `mem_buf`).
 - If any compiled function attempts to mutate a frozen arena while `gFrozenRO = 1`, the helper sets `gStatus = 1` and aborts instead of modifying memory.
-- This lets `DriverProof.lean` prove unconditionally that every `ca_check_b` call preserves `BufKept B r'` across all frozen arenas, enabling safe reuse of a single isolated worker instance across arbitrarily many jobs `j₁ < j₂ < ...`.
+- In two-phase `--compare` parallel runs (`ca_start_ac` + `ca_check_b`), `gBufPhase : i64` tracks whether the worker currently holds phase 1 (solution header S at offset `0`) or phase 2 (challenge header C at offset `B[5]`), temporarily clearing `gFrozenRO := 0` only during the header switch while preserving all worker-owned arrays and globals, then re-arming `gFrozenRO := 1` before calling `check`.
+- This lets `DriverProof.lean` and `DriverProofCompare.lean` prove unconditionally that every `ca_check_b` call preserves `BufKept` across all frozen arenas, enabling safe reuse of a single isolated worker instance across arbitrarily many jobs `j₁ < j₂ < ...`.
 
 ---
 
@@ -82,12 +84,13 @@ In native `ConAgua` (`main.c`), Phase B worker threads map the frozen Phase A ar
 
 | Module | Summary |
 |---|---|
-| `Layout.lean` | Index assignments for all 208 `memory64` memories (`capPages = 262144`, `capWords = 2^31`, `maxByteLen = 2^34`), 234 globals (`gStatus`, `gErrCode`, `gFuel`, `gFrozenRO`, `gWorkerLoaded`, `gRes 0..7`, plus all `L` globals), 2,244 helper functions, 2,021 compiled user functions, and 7 driver functions (`4,272` functions total). |
-| `Helpers.lean` | Verified Wasm64 runtime helpers: per-memory bounds-checked demand-grown loads/stores using native `i64` addressing and `i64` `memory.size`/`memory.grow` (`ld64`, `st64`, `ld32`, `st32`, `ld32t`, `st32t`, `ld8`, `st8`, `ld8Rom`), `emitGrowToWord`, `memZero`, `memCopy`, `loadBufToMem`, and abort propagation (`gStatus ≠ 0`). |
-| `Compile.lean` | Total structural compiler from `L.Expr`, `L.Cond`, `L.Stmt`, and `L.Fn` to Wasm64 bytecode: structured `block`/`loop` compilation of `while`/`if`, fuel decrement on function entry (`gFuel`), exact `L.Err` encoding (`(why <<< 2) \|\| cls`), and multi-return via globals `gRes 0..k`. |
+| `Layout.lean` | Index assignments for all 208 `memory64` memories (`capPages = 262144`, `capWords = 2^31`, `maxByteLen = 2^34`), 234 globals (`gStatus`, `gFrozenRO`, `gErrcode`, `gFuel`, `gRes 0..k`, `L` globals, `gLen`, `gSolLen`, `gBufLen`, `gBufPhase`), 2,244 helper functions, 2,021 compiled user functions, and 7 driver functions (`4,272` functions total). |
+| `Helpers.lean` | Verified Wasm64 runtime helpers: per-memory bounds-checked demand-grown loads/stores using native `i64` addressing and `i64` `memory.size`/`memory.grow` (`ld64`, `st64`, `ld32`, `st32`, `ld32h`, `ld64t`, `st64t`, `ld32t`, `st32t`, `ld32ht`, `len64t`, `ld8`, `st8`, `ld8x8`, `ldRom`, `ldRom8x8`, `ldRomSlice`, `ldRom8x8Slice`, `mulhi`), `emitGrowToWord`, and `frozenGuard`. |
+| `Compile.lean` | Total structural compiler from `L.Expr`, `L.Cond`, `L.Stmt`, and `L.FunDecl` to Wasm64 bytecode: structured `block`/`loop` compilation of `while`/`if`, fuel decrement on function entry (`gFuel`), exact `L.Err` encoding (`(why <<< 2) \|\| cls`), and multi-return via globals `gRes 0..k`. |
 | `Wf.lean` | Decidable syntactic well-formedness predicate `fnWf` / `progWf` checked on every function of `L.Checker.checkerProgI`. |
-| `Driver.lean` | Five exported entrypoints (`ca_start`, `ca_start_c`, `ca_start_a`, `ca_start_ac`, `ca_check_b`) plus internal driver subroutines (`ca_run_check`, `ca_zero_owned`) matching native `ConAgua`'s exact multi-pass protocols: sequential single-file (mode `3` → mode `2`), sequential `--compare` (modes `4` → `5` → `6` → `8` → `9`), parallel Phase A (mode `1` / `10` → `mem_out`), and parallel Phase B worker (`mem_buf` unpack once + `gFrozenRO := 1` + per-job zeroing of `parOwnedL` + mode `2`), all operating over native Wasm64 memories with active `i64.const 0` ROM initialization. |
-| `Rel.lean`, `HelpersProof.lean`, `ExprProof.lean`, `StmtProof.lean`, `BinWfProof.lean`, `DriverInit.lean`, `DriverProof.lean` | Full backward simulation proof: any terminating Wasm64 execution of an exported driver returning `status = 0` or `status = 2` corresponds to an exact sequence of `L.run L.Checker.checkerProgI (abiFuel - 1) "check"` executions with matching return values, error codes, and frozen buffer contents. |
+| `Driver.lean` | Five exported entrypoints (`ca_start`, `ca_start_c`, `ca_start_a`, `ca_start_ac`, `ca_check_b`) plus two internal driver subroutines (`mkFnCopyInFromSol`, `mkFnCopyHdrfFromOut`) matching native `ConAgua`'s exact multi-pass protocols: sequential single-file (mode `3` → mode `2`), sequential `--compare` (modes `4` → `5` → `6` → `8` → `9`), parallel Phase A (mode `1`, or modes `4` → `5` → `7` → 2-header `mem_out`), and parallel Phase B worker (`mem_buf` 1-phase/2-phase unpack + `gFrozenRO := 1` + per-job mode `2`), all operating over native Wasm64 memories with active `i64.const 0` ROM initialization. |
+| `ValidateProof.lean` | Parametric in-Lean Wasm 3.0 static validation proof (`validateModule_compileCheckerModule`): proves in O(1) kernel time that any well-formed compiled checker module satisfies every Wasm 3.0 type, limit, global mutability, export, data-segment, and alignment rule. |
+| `Rel.lean`, `HelpersProof.lean`, `ExprProof.lean`, `StmtProof.lean`, `BinWfProof.lean`, `DriverInit.lean`, `DriverProof.lean`, `DriverProofCompare.lean` | Full backward simulation proofs covering all 5 exported drivers: any terminating Wasm64 execution returning `status = 0` or `status = 2` corresponds to an exact sequence of `L.run L.Checker.checkerProgI (abiFuel - 1) "check"` executions with matching return values, error codes, and frozen buffer contents (including two-phase `phase ∈ {0, 1, 2}` worker transitions in `evalCall_caCheckB2`). |
 
 ---
 
@@ -111,11 +114,14 @@ Reducing `Wasm.encodeModuleBytes checkerModule = checkerWasmBytes` as a single m
    theorem checkerWasm_decode : Wasm.decodeModuleBytes checkerWasmBytes = some checkerModule
    ```
    Both checked purely in Lean's kernel with axioms strictly `[propext, Classical.choice, Quot.sound]`.
-6. **`EndToEnd.lean`**: Composes `checkerWasm_decode`, `DriverProof.lean`, `checkerProgI_refines`, and `ConAgua.Final.*` to prove all **12 end-to-end soundness and verdict theorems** directly on `checkerWasmBytes`.
+6. **`EndToEnd.lean` + `CompareThreads.lean`**: Composes `checkerWasm_decode`, `validateModule_compileCheckerModule`, `DriverProof.lean`, `DriverProofCompare.lean`, `checkerProgI_refines`, and `ConAgua.Final.*` to prove all **16 end-to-end soundness and verdict theorems** plus `checkerModule_valid` / `checkerWasm_valid` directly on `checkerWasmBytes`.
 
 ---
 
-## 6. Host Harnesses (`bin/`, `web/`)
+## 6. Host Harnesses & Proof Explorer (`bin/`, `web/`)
 
-- **Node.js CLI (`bin/con-agua-wasm.mjs` + `bin/worker.mjs`)**: Zero external npm dependencies; CLI flags and exit codes (`0` accept, `1` rejected, `2` declined, `3` error/exhausted) match `ConAgua/main.c`. Handles JS `WebAssembly.Memory.prototype.grow` across both Wasm 3.0 `BigInt` signatures and V8 12.4 `Number` signatures via `growMem(mem, delta)`, with `CAP_WORDS = 1n << 31n`. In `--jobs=N` (`N > 1`) mode, Phase A runs `ca_start_a` (or `ca_start_ac` for `--compare`), extracts the frozen buffer from `mem_out` with demand-grown zero-tailed extension, and dispatches isolated `worker_threads` that share a single `SharedArrayBuffer` atomic job counter (strictly monotonic per worker) and report the smallest failing job index `j` on abort.
-- **Browser Checker (`web/index.html` + `web/checker.mjs`)**: Pure client-side Wasm64 checker supporting drag-and-drop / file picker / pasted NDJSON, transparent `.gz` decompression via `DecompressionStream`, single-file (`ca_start`) and `--compare` (`ca_start_c`) modes, `BigInt`/`Number`-compatible `memory64` `growMem`, and live SHA-256 verification of `checker.wasm` via Web Crypto API.
+- **Node.js CLI (`bin/con-agua-wasm.mjs` + `bin/io.mjs` + `bin/worker.mjs`)**: Zero external npm dependencies; CLI flags and exit codes (`0` accept, `1` rejected, `2` declined, `3` error/exhausted) match `ConAgua/main.c`. Streams inputs >2 GiB in 64 MiB chunks via `fs.openSync`/`fs.readSync` directly into Wasm64 linear memories (up to 16 GiB = `2^34` bytes, bypassing Node's ~2 GiB `Buffer` limit), handles stdin (`-`) in ≤64 MiB chunks, and shares Phase A frozen buffers across `worker_threads` via zero-copy 512 MiB `SharedArrayBuffer` slices with an atomic monotonic job counter.
+- **Browser Proof Architecture Explorer & Live Wasm64 Checker (`web/index.html`, `web/checker.html`, `web/checker.mjs`, `web/worker.mjs`, `scripts/build-site.mjs`)**:
+  - `web/index.html`: Interactive self-explaining Proof Architecture Explorer featuring a high-level SVG proof DAG with click-to-drill-down source inspector, TCB vs Kernel-Verified overlay, interactive 4-mode execution protocol stepper, and filterable theorem ledger linked directly to exact GitHub source lines.
+  - `web/checker.html`: Client-side Wasm64 proof checker running non-blocking dedicated Web Workers (with automatic multi-worker parallel Phase B via `SharedArrayBuffer` + `Atomics` when COOP/COEP `crossOriginIsolated` is active, and graceful single-worker fallback otherwise), transparent `.gz` decompression via `DecompressionStream`, and live Web Crypto SHA-256 verification.
+

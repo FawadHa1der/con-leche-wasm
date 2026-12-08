@@ -100,13 +100,18 @@ cmp -s checker.wasm "$TMP_WASM"
 echo "PASS: checker.wasm matches emit-wasm output byte-for-byte ($(wc -c < checker.wasm) bytes)"
 sha256sum checker.wasm
 
-echo "=== [4/7] Validating Wasm64 checker.wasm (wabt + V8 + memory64 binary check) and JS/browser harnesses ==="
+echo "=== [4/7] Validating Wasm64 checker.wasm (wabt + V8 + memory64 binary check), JS/browser harnesses & dist/ bundle ==="
 wasm-validate --enable-memory64 --enable-multi-memory checker.wasm
+node --check bin/io.mjs
 node --check bin/con-agua-wasm.mjs
 node --check bin/worker.mjs
 node --check web/checker.mjs
+node --check web/worker.mjs
+node --check scripts/build-site.mjs
 node --check scripts/e2e.mjs
 node --check tests/diff_wasm.mjs
+node scripts/build-site.mjs
+test -f dist/index.html && test -f dist/checker.html && test -f dist/styles.css && test -f dist/_headers && cmp -s checker.wasm dist/checker.wasm
 node --input-type=module -e '
   import fs from "node:fs";
   import { ConAguaWasmChecker, sha256Hex } from "./web/checker.mjs";

@@ -1,0 +1,45 @@
+name: Deploy Proof Explorer to Cloudflare
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  deployments: write
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Build static site bundle (dist/)
+        run: node scripts/build-site.mjs
+
+      - name: Verify Wasm64 assets in dist/
+        run: |
+          ls -lh dist/
+          node --check dist/checker.mjs
+          node --check dist/worker.mjs
+
+      - name: Ensure Cloudflare Pages project exists
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          npx --yes wrangler@3 pages project create con-agua-wasm --production-branch=main || true
+
+      - name: Deploy dist/ to Cloudflare Pages
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          npx --yes wrangler@3 pages deploy dist --project-name=con-agua-wasm --branch=main --commit-dirty=true
