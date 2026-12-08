@@ -1,0 +1,21 @@
+name = "ConAguaWasm"
+version = "0.1.0"
+defaultTargets = ["ConAguaWasm"]
+
+[leanOptions]
+autoImplicit = false
+relaxedAutoImplicit = false
+
+[[require]]
+name = "ConAgua"
+git = "https://github.com/leanprover/con-agua"
+rev = "3ae9fec6724116a4518288cd1a721d4455cf34eb"
+
+[[lean_lib]]
+name = "ConAguaWasm"
+roots = ["ConAguaWasm"]
+globs = ["ConAguaWasm", "ConAguaWasm.+"]
+
+[[lean_exe]]
+name = "emit-wasm"
+root = "ConAguaWasm.Emit.Main"

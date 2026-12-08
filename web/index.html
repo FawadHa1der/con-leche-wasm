@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>con-agua-wasm — Verified Lean 4 Proof Checker in WebAssembly 3.0</title>
+  <style>
+    :root {
+      --bg: #0b1020;
+      --panel: #131a2e;
+      --panel-2: #1a233d;
+      --border: #273355;
+      --text: #e6ecf8;
+      --muted: #93a4c8;
+      --accent: #60a5fa;
+      --ok: #22c55e;
+      --ok-bg: rgba(34, 197, 94, 0.12);
+      --rej: #ef4444;
+      --rej-bg: rgba(239, 68, 68, 0.12);
+      --dec: #f59e0b;
+      --dec-bg: rgba(245, 158, 11, 0.12);
+      --err: #a855f7;
+      --err-bg: rgba(168, 85, 247, 0.12);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    .wrap {
+      max-width: 880px;
+      margin: 0 auto;
+      padding: 2rem 1.25rem 3.5rem;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 0.75rem;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 1rem;
+      margin-bottom: 1.5rem;
+    }
+    h1 {
+      margin: 0;
+      font-size: 1.55rem;
+      letter-spacing: -0.02em;
+    }
+    .badge {
+      display: inline-block;
+      font-size: 0.75rem;
+      padding: 0.2rem 0.6rem;
+      border-radius: 999px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      color: var(--accent);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .subtitle {
+      color: var(--muted);
+      margin: 0.35rem 0 0;
+      font-size: 0.92rem;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1.25rem;
+      margin-bottom: 1.25rem;
+    }
+    .meta-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 0.75rem;
+      font-size: 0.85rem;
+    }
+    .meta-item {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.6rem 0.75rem;
+    }
+    .meta-label {
+      color: var(--muted);
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+    .meta-val {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      word-break: break-all;
+      margin-top: 0.2rem;
+    }
+    .tabs {
+      display: flex;
+      gap: 0.5rem;
+      margin-bottom: 1rem;
+    }
+    .tab {
+      background: var(--panel-2);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.45rem 0.95rem;
+      cursor: pointer;
+      font-size: 0.88rem;
+      font-weight: 500;
+    }
+    .tab.active {
+      background: rgba(96, 165, 250, 0.16);
+      border-color: var(--accent);
+      color: var(--text);
+    }
+    .dropzone {
+      border: 2px dashed var(--border);
+      border-radius: 10px;
+      padding: 1.4rem;
+      text-align: center;
+      cursor: pointer;
+      background: rgba(255, 255, 255, 0.015);
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .dropzone:hover, .dropzone.drag {
+      border-color: var(--accent);
+      background: rgba(96, 165, 250, 0.06);
+    }
+    .dropzone input[type="file"] { display: none; }
+    .compare-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 1rem;
+    }
+    @media (max-width: 640px) {
+      .compare-grid { grid-template-columns: 1fr; }
+    }
+    textarea {
+      width: 100%;
+      min-height: 110px;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.75rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.8rem;
+      resize: vertical;
+      margin-top: 0.5rem;
+    }
+    .actions {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      margin-top: 1rem;
+    }
+    button.primary {
+      background: var(--accent);
+      color: #071120;
+      border: none;
+      border-radius: 8px;
+      padding: 0.55rem 1.25rem;
+      font-weight: 600;
+      cursor: pointer;
+      font-size: 0.92rem;
+    }
+    button.primary:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+    .verdict {
+      border-radius: 10px;
+      padding: 1rem 1.2rem;
+      border: 1px solid var(--border);
+      display: none;
+    }
+    .verdict.show { display: block; }
+    .verdict.accept { background: var(--ok-bg); border-color: var(--ok); }
+    .verdict.rejected { background: var(--rej-bg); border-color: var(--rej); }
+    .verdict.declined { background: var(--dec-bg); border-color: var(--dec); }
+    .verdict.error, .verdict.exhausted { background: var(--err-bg); border-color: var(--err); }
+    .verdict-title {
+      font-size: 1.15rem;
+      font-weight: 700;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .verdict.accept .verdict-title { color: var(--ok); }
+    .verdict.rejected .verdict-title { color: var(--rej); }
+    .verdict.declined .verdict-title { color: var(--dec); }
+    .verdict.error .verdict-title, .verdict.exhausted .verdict-title { color: var(--err); }
+    .verdict-meta {
+      margin-top: 0.5rem;
+      font-size: 0.82rem;
+      color: var(--muted);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    details {
+      margin-top: 0.85rem;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+    summary { cursor: pointer; color: var(--text); }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.82rem;
+      color: #c7d7f7;
+    }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>con-agua-wasm</h1>
+        <p class="subtitle">Formally verified Lean 4 proof checker running client-side in WebAssembly 3.0 (multi-memory)</p>
+      </div>
+      <span class="badge" id="engineStatus">Loading checker.wasm...</span>
+    </header>
+
+    <section class="card">
+      <div class="meta-grid">
+        <div class="meta-item">
+          <div class="meta-label">Binary Size</div>
+          <div class="meta-val" id="wasmSize">—</div>
+        </div>
+        <div class="meta-item">
+          <div class="meta-label">Pins Table</div>
+          <div class="meta-val" id="pinsSize">—</div>
+        </div>
+        <div class="meta-item">
+          <div class="meta-label">checker.wasm SHA-256</div>
+          <div class="meta-val" id="wasmHash">—</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="tabs">
+        <button class="tab active" id="tabSingle" type="button">Single File (ca_start)</button>
+        <button class="tab" id="tabCompare" type="button">Compare Challenge / Solution (ca_start_c)</button>
+      </div>
+
+      <div id="paneSingle">
+        <label class="dropzone" id="dropSingle">
+          <input type="file" id="fileSingle" accept=".ndjson,.json,.gz" />
+          <div id="labelSingle">Drop a <code>.ndjson</code> or <code>.ndjson.gz</code> export here, or click to select</div>
+        </label>
+        <details>
+          <summary>Or paste raw NDJSON text</summary>
+          <textarea id="pasteSingle" placeholder='{"kind":"..."}'></textarea>
+        </details>
+      </div>
+
+      <div id="paneCompare" class="hidden">
+        <div class="compare-grid">
+          <label class="dropzone" id="dropChal">
+            <input type="file" id="fileChal" accept=".ndjson,.json,.gz" />
+            <div id="labelChal"><strong>Challenge</strong><br/>Drop or select <code>.ndjson[.gz]</code></div>
+          </label>
+          <label class="dropzone" id="dropSol">
+            <input type="file" id="fileSol" accept=".ndjson,.json,.gz" />
+            <div id="labelSol"><strong>Solution</strong><br/>Drop or select <code>.ndjson[.gz]</code></div>
+          </label>
+        </div>
+      </div>
+
+      <div class="actions">
+        <button class="primary" id="runBtn" type="button" disabled>Verify Proof</button>
+        <span id="runHint" style="color: var(--muted); font-size: 0.85rem;"></span>
+      </div>
+    </section>
+
+    <section class="verdict" id="verdictBox">
+      <div class="verdict-title" id="verdictTitle"></div>
+      <div id="verdictDetail" style="margin-top: 0.3rem;"></div>
+      <div class="verdict-meta" id="verdictMeta"></div>
+    </section>
+
+    <section class="card" style="font-size: 0.86rem; color: var(--muted);">
+      <strong style="color: var(--text);">Formal Verification Guarantee</strong>
+      <p style="margin: 0.45rem 0 0;">
+        <code>checker.wasm</code> is compiled from <code>ConAgua</code>'s L IR by a formally verified
+        L &rarr; Wasm 3.0 compiler inside Lean 4. Lean's kernel directly verifies
+        <code>Wasm.decodeModuleBytes checkerWasmBytes = some checkerModule</code> (zero
+        <code>sorry</code>, zero <code>native_decide</code>, axioms strictly
+        <code>[propext, Classical.choice, Quot.sound]</code>): if <code>ca_start</code> or
+        <code>ca_start_c</code> returns <code>status = 0</code> and <code>ACCEPT</code>, the checked
+        declarations satisfy <code>ConLeche.IsModel</code> and cannot declare a theorem of type
+        <code>False</code>. Everything executes locally in your browser with zero server calls.
+      </p>
+    </section>
+  </div>
+
+  <script type="module">
+    import { ConAguaWasmChecker, maybeGunzip } from './checker.mjs';
+
+    const statusEl = document.getElementById('engineStatus');
+    const wasmSizeEl = document.getElementById('wasmSize');
+    const pinsSizeEl = document.getElementById('pinsSize');
+    const wasmHashEl = document.getElementById('wasmHash');
+    const runBtn = document.getElementById('runBtn');
+    const runHint = document.getElementById('runHint');
+    const verdictBox = document.getElementById('verdictBox');
+    const verdictTitle = document.getElementById('verdictTitle');
+    const verdictDetail = document.getElementById('verdictDetail');
+    const verdictMeta = document.getElementById('verdictMeta');
+
+    const tabSingle = document.getElementById('tabSingle');
+    const tabCompare = document.getElementById('tabCompare');
+    const paneSingle = document.getElementById('paneSingle');
+    const paneCompare = document.getElementById('paneCompare');
+
+    let checker = null;
+    let mode = 'single';
+    let singleBytes = null;
+    let chalBytes = null;
+    let solBytes = null;
+
+    function fmtBytes(n) {
+      if (n < 1024) return `${n} B`;
+      if (n < 1048576) return `${(n / 1024).toFixed(1)} KiB`;
+      return `${(n / 1048576).toFixed(2)} MiB`;
+    }
+
+    function updateReady() {
+      const paste = document.getElementById('pasteSingle').value.trim();
+      const ready =
+        checker !== null &&
+        (mode === 'single' ? singleBytes !== null || paste.length > 0 : chalBytes !== null && solBytes !== null);
+      runBtn.disabled = !ready;
+    }
+
+    function wireDrop(zoneId, inputId, labelId, onBytes) {
+      const zone = document.getElementById(zoneId);
+      const input = document.getElementById(inputId);
+      const label = document.getElementById(labelId);
+      const loadFile = async (file) => {
+        if (!file) return;
+        try {
+          const raw = new Uint8Array(await file.arrayBuffer());
+          const bytes = await maybeGunzip(file.name, raw);
+          onBytes(bytes);
+          label.textContent = '';
+          const strong = document.createElement('strong');
+          strong.textContent = file.name;
+          label.append(strong, ` (${fmtBytes(bytes.byteLength)})`);
+          updateReady();
+        } catch (err) {
+          label.textContent = `Error reading ${file.name}: ${err.message}`;
+        }
+      };
+      input.addEventListener('change', () => loadFile(input.files[0]));
+      zone.addEventListener('dragover', (e) => { e.preventDefault(); zone.classList.add('drag'); });
+      zone.addEventListener('dragleave', () => zone.classList.remove('drag'));
+      zone.addEventListener('drop', (e) => {
+        e.preventDefault();
+        zone.classList.remove('drag');
+        if (e.dataTransfer.files[0]) loadFile(e.dataTransfer.files[0]);
+      });
+    }
+
+    wireDrop('dropSingle', 'fileSingle', 'labelSingle', (b) => { singleBytes = b; });
+    wireDrop('dropChal', 'fileChal', 'labelChal', (b) => { chalBytes = b; });
+    wireDrop('dropSol', 'fileSol', 'labelSol', (b) => { solBytes = b; });
+    document.getElementById('pasteSingle').addEventListener('input', updateReady);
+
+    tabSingle.addEventListener('click', () => {
+      mode = 'single';
+      tabSingle.classList.add('active');
+      tabCompare.classList.remove('active');
+      paneSingle.classList.remove('hidden');
+      paneCompare.classList.add('hidden');
+      updateReady();
+    });
+
+    tabCompare.addEventListener('click', () => {
+      mode = 'compare';
+      tabCompare.classList.add('active');
+      tabSingle.classList.remove('active');
+      paneCompare.classList.remove('hidden');
+      paneSingle.classList.add('hidden');
+      updateReady();
+    });
+
+    runBtn.addEventListener('click', () => {
+      if (!checker) return;
+      runHint.textContent = 'Checking...';
+      verdictBox.className = 'verdict';
+      setTimeout(() => {
+        try {
+          let r;
+          if (mode === 'single') {
+            const paste = document.getElementById('pasteSingle').value;
+            const input = singleBytes || new TextEncoder().encode(paste);
+            r = checker.checkSingle(input);
+            verdictMeta.textContent =
+              `mode=ca_start | exit=${r.exitCode} | status=${r.status} | input=${fmtBytes(r.inputBytes)} | time=${r.elapsedMs.toFixed(1)} ms`;
+          } else {
+            r = checker.checkCompare(chalBytes, solBytes);
+            verdictMeta.textContent =
+              `mode=ca_start_c | exit=${r.exitCode} | status=${r.status} | chal=${fmtBytes(r.challengeBytes)} | sol=${fmtBytes(r.solutionBytes)} | time=${r.elapsedMs.toFixed(1)} ms`;
+          }
+          verdictBox.className = `verdict show ${r.kind}`;
+          verdictTitle.textContent = r.label;
+          verdictDetail.textContent = r.detail;
+        } catch (err) {
+          verdictBox.className = 'verdict show error';
+          verdictTitle.textContent = 'TRAP / ERROR';
+          verdictDetail.textContent = err.message;
+          verdictMeta.textContent = '';
+        } finally {
+          runHint.textContent = '';
+        }
+      }, 16);
+    });
+
+    try {
+      checker = await ConAguaWasmChecker.load();
+      statusEl.textContent = 'Wasm 3.0 Ready';
+      statusEl.style.color = '#22c55e';
+      wasmSizeEl.textContent = fmtBytes(checker.wasmBytes.byteLength);
+      pinsSizeEl.textContent = fmtBytes(checker.pinsBytes.byteLength);
+      wasmHashEl.textContent = checker.sha256.slice(0, 16) + '…';
+      wasmHashEl.title = checker.sha256;
+      updateReady();
+    } catch (err) {
+      statusEl.textContent = 'Load Failed';
+      statusEl.style.color = '#ef4444';
+      runHint.textContent = err.message;
+    }
+  </script>
+</body>
+</html>
