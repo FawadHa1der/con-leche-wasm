@@ -4,6 +4,7 @@
 
 `con-agua-wasm` compiles [`ConAgua`](https://github.com/leanprover/con-agua) from its structured imperative IR (`L`) to a standalone **1,073,073-byte** Wasm64 (WebAssembly 3.0 `memory64` + `multi-memory`) binary ([`checker.wasm`](./checker.wasm)) with **208 64-bit linear memories** (up to **16 GiB per memory**, native 64-bit addressing and `i64` `memory.size`/`memory.grow`) that runs identically in Node.js (sequential or multi-threaded via `worker_threads`, >2 GiB chunked streaming I/O, zero npm dependencies) and client-side in Wasm64 browsers (dedicated Web Workers + parallel Phase B via `SharedArrayBuffer`).
 
+- **Live Proof Architecture Explorer:** [https://con-agua-wasm.pages.dev/](https://con-agua-wasm.pages.dev/) (interactive 6-tier clickable proof DAG, 4-mode protocol stepper, 19-theorem verification ledger, and live [Client-Side Wasm64 Checker](https://con-agua-wasm.pages.dev/checker.html) with COOP/COEP parallel Web Workers)
 - **Binary:** `checker.wasm` (`1,073,073` bytes, `208` Wasm64 `memory64` memories with flag `0x05`, `234` globals, `4,272` functions, active ROM data segment with `i64.const 0` offset)
 - **Capacity:** `capPages = 262,144` (**16 GiB per memory** = `2^31` 64-bit words = `2^34` bytes, 8× Wasm32 capacity, max accepted by V8)
 - **SHA-256:** `96a378d8b099c5dfc088193e74411781dbc1591a00759002767bd93e0582c502`

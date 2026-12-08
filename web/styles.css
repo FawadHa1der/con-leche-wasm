@@ -1117,6 +1117,7 @@ code {
   font-family: var(--font-sans);
   font-size: 0.84rem;
   font-weight: 500;
+  white-space: nowrap;
   cursor: pointer;
   transition: background 0.15s ease;
 }
