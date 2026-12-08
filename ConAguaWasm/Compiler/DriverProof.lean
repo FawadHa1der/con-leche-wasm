@@ -27,8 +27,8 @@ private theorem evalLoop_copyInFromSol (mod : Module) (oracle : GrowOracle)
     (hSolLenLt : bS.size ≤ maxByteLen) :
     let body : List Instr := [
       .local_get 1, .local_get 0, .i64_ge_u, .br_if 1,
-      .local_get 1, .i32_wrap_i64,
-      .local_get 1, .i32_wrap_i64,
+      .local_get 1,
+      .local_get 1,
       .i32_load8_u { align := 0, memIdx := solMemIdx, offset := 0 },
       .i32_store8 { align := 0, memIdx := inMem, offset := 0 },
       .local_get 1, .i64_const 1, .i64_add, .local_set 1,
@@ -37,7 +37,7 @@ private theorem evalLoop_copyInFromSol (mod : Module) (oracle : GrowOracle)
     ∀ (fuel : Nat) (k : Nat) (hk : k ≤ bS.size) (inMem0 : MemInst) (st : Store) (loc2 loc3 : Val),
       st.mems[solMemIdx]? = some solMem →
       st.mems[inMem]? = some inMem0 →
-      inMem0.Wf → (hFit : bS.size ≤ inMem0.data.size) →
+      inMem0.Wf → inMem0.is64 = true → (hFit : bS.size ≤ inMem0.data.size) →
       (∀ i (hi : i < k), inMem0.data[i]'(by omega) = bS.data[i]'(Nat.lt_of_lt_of_le hi hk)) →
       let locs : Array Val := #[.i64 (UInt64.ofNat bS.size), .i64 (UInt64.ofNat k), loc2, loc3]
       evalInstr mod oracle fuel 0 [0, 0] (.loop .empty body) [] locs st = .exhausted ∨
@@ -48,13 +48,14 @@ private theorem evalLoop_copyInFromSol (mod : Module) (oracle : GrowOracle)
         st'.mems[inMem]? = some inMem' ∧
         (∀ j, j ≠ inMem → st'.mems[j]? = st.mems[j]?) ∧
         inMem'.pages = inMem0.pages ∧ inMem'.max = inMem0.max ∧
+        inMem'.is64 = true ∧
         inMem'.Wf ∧ bS.size ≤ inMem'.data.size ∧
         ∀ i (hi : i < bS.size) (h : i < inMem'.data.size), inMem'.data[i]'h = bS.data[i]'hi := by
   intro body fuel
   induction fuel with
   | zero =>
-    intro k hk inMem0 st loc2 loc3 hSol hIn hWf hFit hPre locs
-    have hmb : maxByteLen = 2 ^ 31 := rfl
+    intro k hk inMem0 st loc2 loc3 hSol hIn hWf hInIs64 hFit hPre locs
+    have hmb : maxByteLen = 2 ^ 34 := rfl
     have hk64 : (UInt64.ofNat k).toNat = k := u64_ofNat_toNat_of_lt (by omega)
     have hlen64 : (UInt64.ofNat bS.size).toNat = bS.size := u64_ofNat_toNat_of_lt (by omega)
     by_cases hdone : bS.size ≤ k
@@ -63,12 +64,10 @@ private theorem evalLoop_copyInFromSol (mod : Module) (oracle : GrowOracle)
         simp only [evalInstr, stepInstr, stepInstrs, BlockType.results, List.length_nil, body, locs]
         simp [hge, boolToI32_true, popN]
       right; right
-      refine ⟨locs, st, inMem0, hev, rfl, rfl, hIn, fun _ _ => rfl, rfl, rfl, hWf, hFit, fun i hi _ => ?_⟩
+      refine ⟨locs, st, inMem0, hev, rfl, rfl, hIn, fun _ _ => rfl, rfl, rfl, hInIs64, hWf, hFit, fun i hi _ => ?_⟩
       exact hPre i (by omega)
     · have hlt : k < bS.size := by omega
       have hnge : ¬ (UInt64.ofNat bS.size ≤ UInt64.ofNat k) := by rw [UInt64.le_iff_toNat_le, hk64, hlen64]; omega
-      have hk32 : (UInt64.ofNat k).toUInt32.toNat = k := by
-        rw [u64_toUInt32_toNat_of_lt (by omega), hk64]
       let bVal := bS.data[k]'hlt
       have hSolByte : readU8 solMem.data k = some bVal := by
         rw [readU8_eq_some (Nat.lt_of_lt_of_le hlt hSolA8.fit)]
@@ -90,13 +89,13 @@ private theorem evalLoop_copyInFromSol (mod : Module) (oracle : GrowOracle)
       have hloc1 : locs[1]? = some (.i64 (UInt64.ofNat k)) := rfl
       have hbodySplit : body =
           [.local_get 1, .local_get 0, .i64_ge_u, .br_if 1,
-           .local_get 1, .i32_wrap_i64, .local_get 1, .i32_wrap_i64,
+           .local_get 1, .local_get 1,
            .i32_load8_u { align := 0, memIdx := solMemIdx, offset := 0 },
            .i32_store8 { align := 0, memIdx := inMem, offset := 0 }] ++
           [.local_get 1, .i64_const 1, .i64_add, .local_set 1, .br 0] := rfl
       have hbody1 : evalInstrs mod oracle 0 0 [0, 0, 0]
           [.local_get 1, .local_get 0, .i64_ge_u, .br_if 1,
-           .local_get 1, .i32_wrap_i64, .local_get 1, .i32_wrap_i64,
+           .local_get 1, .local_get 1,
            .i32_load8_u { align := 0, memIdx := solMemIdx, offset := 0 },
            .i32_store8 { align := 0, memIdx := inMem, offset := 0 }] [] locs st =
           .normal [] locs st1 := by
@@ -105,11 +104,9 @@ private theorem evalLoop_copyInFromSol (mod : Module) (oracle : GrowOracle)
         rw [evalInstrs_cons]; simp only [evalInstr, stepInstr, hnge, decide_false, boolToI32_false]
         rw [evalInstrs_cons]; simp only [evalInstr, stepInstr, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
         rw [evalInstrs_cons]; simp only [evalInstr, stepInstr, hloc1]
-        rw [evalInstrs_cons]; simp only [evalInstr, stepInstr]
         rw [evalInstrs_cons]; simp only [evalInstr, stepInstr, hloc1]
-        rw [evalInstrs_cons]; simp only [evalInstr, stepInstr]
-        rw [evalInstrs_cons]; simp only [evalInstr, stepInstr, hSol, hk32, Nat.add_zero, hSolByte]
-        rw [evalInstrs_singleton]; simp only [evalInstr, stepInstr, hInLt, ↓reduceDIte, hInGet', hk32, Nat.add_zero, hu8, hWr]; rfl
+        rw [evalInstrs_cons]; simp only [evalInstr, stepInstr, hSol, memAddrNat, hSolA8.is64, ↓reduceIte, hk64, Nat.add_zero, hSolByte]
+        rw [evalInstrs_singleton]; simp only [evalInstr, stepInstr, hInLt, ↓reduceDIte, hInGet', memAddrNat, hInIs64, ↓reduceIte, hk64, Nat.add_zero, hu8, hWr, st1, inMem1]
       have hbody2 : evalInstrs mod oracle 0 0 [0, 0, 0]
           [.local_get 1, .i64_const 1, .i64_add, .local_set 1, .br 0] [] locs st1 =
           .br 0 [] #[.i64 (UInt64.ofNat bS.size), .i64 (UInt64.ofNat (k + 1)), loc2, loc3] st1 := by
@@ -124,8 +121,8 @@ private theorem evalLoop_copyInFromSol (mod : Module) (oracle : GrowOracle)
         rw [hbodySplit, evalInstrs_append, hbody1]; exact hbody2
       rw [hbody]; rfl
   | succ fuel ih =>
-    intro k hk inMem0 st loc2 loc3 hSol hIn hWf hFit hPre locs
-    have hmb : maxByteLen = 2 ^ 31 := rfl
+    intro k hk inMem0 st loc2 loc3 hSol hIn hWf hInIs64 hFit hPre locs
+    have hmb : maxByteLen = 2 ^ 34 := rfl
     have hk64 : (UInt64.ofNat k).toNat = k := u64_ofNat_toNat_of_lt (by omega)
     have hlen64 : (UInt64.ofNat bS.size).toNat = bS.size := u64_ofNat_toNat_of_lt (by omega)
     by_cases hdone : bS.size ≤ k
@@ -134,12 +131,10 @@ private theorem evalLoop_copyInFromSol (mod : Module) (oracle : GrowOracle)
         simp only [evalInstr, stepInstr, stepInstrs, BlockType.results, List.length_nil, body, locs]
         simp [hge, boolToI32_true, popN]
       right; right
-      refine ⟨locs, st, inMem0, hev, rfl, rfl, hIn, fun _ _ => rfl, rfl, rfl, hWf, hFit, fun i hi _ => ?_⟩
+      refine ⟨locs, st, inMem0, hev, rfl, rfl, hIn, fun _ _ => rfl, rfl, rfl, hInIs64, hWf, hFit, fun i hi _ => ?_⟩
       exact hPre i (by omega)
     · have hlt : k < bS.size := by omega
       have hnge : ¬ (UInt64.ofNat bS.size ≤ UInt64.ofNat k) := by rw [UInt64.le_iff_toNat_le, hk64, hlen64]; omega
-      have hk32 : (UInt64.ofNat k).toUInt32.toNat = k := by
-        rw [u64_toUInt32_toNat_of_lt (by omega), hk64]
       let bVal := bS.data[k]'hlt
       have hSolByte : readU8 solMem.data k = some bVal := by
         rw [readU8_eq_some (Nat.lt_of_lt_of_le hlt hSolA8.fit)]
@@ -160,13 +155,13 @@ private theorem evalLoop_copyInFromSol (mod : Module) (oracle : GrowOracle)
       have hloc1 : locs[1]? = some (.i64 (UInt64.ofNat k)) := rfl
       have hbodySplit : body =
           [.local_get 1, .local_get 0, .i64_ge_u, .br_if 1,
-           .local_get 1, .i32_wrap_i64, .local_get 1, .i32_wrap_i64,
+           .local_get 1, .local_get 1,
            .i32_load8_u { align := 0, memIdx := solMemIdx, offset := 0 },
            .i32_store8 { align := 0, memIdx := inMem, offset := 0 }] ++
           [.local_get 1, .i64_const 1, .i64_add, .local_set 1, .br 0] := rfl
       have hbody1 : evalInstrs mod oracle (fuel + 1) 0 [0, 0, 0]
           [.local_get 1, .local_get 0, .i64_ge_u, .br_if 1,
-           .local_get 1, .i32_wrap_i64, .local_get 1, .i32_wrap_i64,
+           .local_get 1, .local_get 1,
            .i32_load8_u { align := 0, memIdx := solMemIdx, offset := 0 },
            .i32_store8 { align := 0, memIdx := inMem, offset := 0 }] [] locs st =
           .normal [] locs st1 := by
@@ -175,11 +170,9 @@ private theorem evalLoop_copyInFromSol (mod : Module) (oracle : GrowOracle)
         rw [evalInstrs_cons]; simp only [evalInstr, stepInstr, hnge, decide_false, boolToI32_false]
         rw [evalInstrs_cons]; simp only [evalInstr, stepInstr, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
         rw [evalInstrs_cons]; simp only [evalInstr, stepInstr, hloc1]
-        rw [evalInstrs_cons]; simp only [evalInstr, stepInstr]
         rw [evalInstrs_cons]; simp only [evalInstr, stepInstr, hloc1]
-        rw [evalInstrs_cons]; simp only [evalInstr, stepInstr]
-        rw [evalInstrs_cons]; simp only [evalInstr, stepInstr, hSol, hk32, Nat.add_zero, hSolByte]
-        rw [evalInstrs_singleton]; simp only [evalInstr, stepInstr, hInLt, ↓reduceDIte, hInGet', hk32, Nat.add_zero, hu8, hWr]; rfl
+        rw [evalInstrs_cons]; simp only [evalInstr, stepInstr, hSol, memAddrNat, hSolA8.is64, ↓reduceIte, hk64, Nat.add_zero, hSolByte]
+        rw [evalInstrs_singleton]; simp only [evalInstr, stepInstr, hInLt, ↓reduceDIte, hInGet', memAddrNat, hInIs64, ↓reduceIte, hk64, Nat.add_zero, hu8, hWr, st1, inMem1]
       have hbody2 : evalInstrs mod oracle (fuel + 1) 0 [0, 0, 0]
           [.local_get 1, .i64_const 1, .i64_add, .local_set 1, .br 0] [] locs st1 =
           .br 0 [] #[.i64 (UInt64.ofNat bS.size), .i64 (UInt64.ofNat (k + 1)), loc2, loc3] st1 := by
@@ -197,6 +190,7 @@ private theorem evalLoop_copyInFromSol (mod : Module) (oracle : GrowOracle)
         rw [Array.getElem?_set_ne hInLt hne]; exact hSol
       have hIn1 : st1.mems[inMem]? = some inMem1 := Array.getElem?_set_self hInLt
       have hWf1 : inMem1.Wf := ⟨by simp [inMem1, hWf.1], hWf.2.1, hWf.2.2⟩
+      have hInIs64_1 : inMem1.is64 = true := hInIs64
       have hFit1 : bS.size ≤ inMem1.data.size := by simp [inMem1, hFit]
       have hPre1 : ∀ i (hi : i < k + 1),
           inMem1.data[i]'(by simp [inMem1]; omega) = bS.data[i]'(Nat.lt_of_lt_of_le hi (show k + 1 ≤ bS.data.size from by change k + 1 ≤ bS.size; omega)) := by
@@ -209,12 +203,12 @@ private theorem evalLoop_copyInFromSol (mod : Module) (oracle : GrowOracle)
           evalInstr mod oracle fuel 0 [0, 0] (.loop .empty body) []
             #[.i64 (UInt64.ofNat bS.size), .i64 (UInt64.ofNat (k + 1)), loc2, loc3] st1 := rfl
       rw [hEqLoop]
-      rcases ih (k + 1) (by omega) inMem1 st1 loc2 loc3 hSol1 hIn1 hWf1 hFit1 hPre1 with
-        he | ht | ⟨locs', st', inMem', hloop, hgl', hmsz', hIn', hOth', hpg', hmax', hWf', hFit', hAll'⟩
+      rcases ih (k + 1) (by omega) inMem1 st1 loc2 loc3 hSol1 hIn1 hWf1 hInIs64_1 hFit1 hPre1 with
+        he | ht | ⟨locs', st', inMem', hloop, hgl', hmsz', hIn', hOth', hpg', hmax', his64', hWf', hFit', hAll'⟩
       · left; rw [he]
       · right; left; rw [ht]
       · right; right
-        refine ⟨locs', st', inMem', by rw [hloop], hgl', by simpa [st1] using hmsz', hIn', ?_, hpg', hmax', hWf', hFit', hAll'⟩
+        refine ⟨locs', st', inMem', by rw [hloop], hgl', by simpa [st1] using hmsz', hIn', ?_, hpg', hmax', his64', hWf', hFit', hAll'⟩
         intro j hj
         rw [hOth' j hj]
         exact Array.getElem?_set_ne hInLt (Ne.symm hj)
@@ -270,9 +264,12 @@ theorem evalCall_fnCopyInFromSol {tab : L.Tab} {fnTree : L.NTree} {p : L.Prog} {
     obtain ⟨inLen0, inMem0, hInGLen, hInGet, hInA8⟩ := hrel.arr8Rel cfg.inArr hcfg.inDom
     have hInLt := tab.pos8_lt hcfg.inDom
     have hnb := hm.nbEq; have hnw := hm.nwEq; have hng := hm.ngEq
-    have hmb : maxByteLen = 2 ^ 31 := rfl
+    have hmb : maxByteLen = 2 ^ 34 := rfl
     have hps : pageSize = 65536 := rfl
-    have hcp : capPages = 32768 := rfl
+    have hcp : capPages = 262144 := rfl
+    have hmp64 : maxPages64 = 2 ^ 48 := rfl
+    have hInIs64 : inMem0.is64 = true := hInA8.is64
+    have hmpOf : maxPagesOf inMem0.is64 = maxPages64 := by rw [hInIs64]; rfl
     have hbSLt : bS.size ≤ maxByteLen := hSolA8.lenLt
     have hmaxp : 1 ≤ Lyt.maxParams := by have := hm.maxParamsGe; omega
     let fn := Driver.mkFnCopyInFromSol tab Lyt cfg
@@ -280,75 +277,73 @@ theorem evalCall_fnCopyInFromSol {tab : L.Tab} {fnTree : L.NTree} {p : L.Prog} {
     have hty : mod.types[fn.typeIdx]? = some { params := [.i64], results := [] } := by
       rw [hm.typesEq]; exact typeSection_tyVoid Lyt hmaxp
     have hmatch : valsMatchTypes [.i64 (UInt64.ofNat bS.size)] [.i64] = true := rfl
-    let locs0 : Array Val := #[.i64 (UInt64.ofNat bS.size), .i64 0, .i32 0, .i32 0]
+    let locs0 : Array Val := #[.i64 (UInt64.ofNat bS.size), .i64 0, .i64 0, .i64 0]
     have hflat : (([Val.i64 (UInt64.ofNat bS.size)] ++ fn.flatLocals.map ValType.defaultVal).toArray : Array Val) = locs0 := rfl
     rw [evalCall_void_body mod oracle wf Lyt.fnCopyInFromSol fn [.i64 (UInt64.ofNat bS.size)] [.i64] st hfnGet hty hmatch, hflat]
     -- Compute needPages and curPages
     let needPages : Nat := (bS.size + 65535) / 65536
     have hneedLe : needPages ≤ capPages := by simp only [needPages]; omega
-    have hneedCalc : ((UInt64.ofNat bS.size + 65535) >>> 16).toUInt32 = UInt32.ofNat needPages := by
-      apply UInt32.toNat_inj.mp
+    have hneedCalc : (UInt64.ofNat bS.size + 65535) >>> 16 = UInt64.ofNat needPages := by
+      apply UInt64.toNat_inj.mp
       have hb64 : (UInt64.ofNat bS.size).toNat = bS.size := u64_ofNat_toNat_of_lt (by omega)
       have hadd : (UInt64.ofNat bS.size + 65535).toNat = bS.size + 65535 := by
         rw [UInt64.toNat_add, hb64, show (65535 : UInt64).toNat = 65535 by decide, Nat.mod_eq_of_lt (by omega)]
-      have hshr : ((UInt64.ofNat bS.size + 65535) >>> 16).toNat = needPages := by
-        rw [UInt64.toNat_shiftRight, hadd, show (16 : UInt64).toNat = 16 by decide,
-          show 16 % 64 = 16 by decide, Nat.shiftRight_eq_div_pow]
-      rw [u64_toUInt32_toNat_of_lt (by omega), hshr, u32_ofNat_toNat_of_lt (by omega)]
-    have hcur32 : (UInt32.ofNat inMem0.pages).toNat = inMem0.pages := by
-      have := hInA8.memWf.2.1; exact u32_ofNat_toNat_of_lt (by simp only [maxPages32] at this; omega)
-    have hneed32 : (UInt32.ofNat needPages).toNat = needPages := u32_ofNat_toNat_of_lt (by omega)
-    let locs1 : Array Val := #[.i64 (UInt64.ofNat bS.size), .i64 0, .i32 (UInt32.ofNat needPages), .i32 (UInt32.ofNat inMem0.pages)]
+      rw [UInt64.toNat_shiftRight, hadd, show (16 : UInt64).toNat = 16 by decide,
+        show 16 % 64 = 16 by decide, Nat.shiftRight_eq_div_pow, u64_ofNat_toNat_of_lt (by omega)]
+    have hcur64 : (UInt64.ofNat inMem0.pages).toNat = inMem0.pages := by
+      have := hInA8.memWf.2.1; rw [hmpOf] at this; exact u64_ofNat_toNat_of_lt (by omega)
+    have hneed64 : (UInt64.ofNat needPages).toNat = needPages := u64_ofNat_toNat_of_lt (by omega)
+    let locs1 : Array Val := #[.i64 (UInt64.ofNat bS.size), .i64 0, .i64 (UInt64.ofNat needPages), .i64 (UInt64.ofNat inMem0.pages)]
     -- Step through prefix + optional memory.grow
     have hgrow : ∃ (r : Outcome),
-        evalInstrs mod oracle wf 0 [0] (fn.body.take 12) [] locs0 st = r ∧
+        evalInstrs mod oracle wf 0 [0] (fn.body.take 11) [] locs0 st = r ∧
         (r = .trap ∨ ∃ st1 inMem1, r = .normal [] locs1 st1 ∧
           st1.globals = st.globals ∧ st1.mems.size = st.mems.size ∧
           st1.mems[Lyt.memByte (tab.pos8 cfg.inArr)]? = some inMem1 ∧
           (∀ j, j ≠ Lyt.memByte (tab.pos8 cfg.inArr) → st1.mems[j]? = st.mems[j]?) ∧
-          inMem1.Wf ∧ bS.size ≤ inMem1.data.size) := by
-      have hpre11 : evalInstrs mod oracle wf 0 [0] (fn.body.take 11) [] locs0 st =
-          .normal [.i32 (if decide (UInt32.ofNat inMem0.pages < UInt32.ofNat needPages) then 1 else 0)] locs1 st := by
+          inMem1.is64 = true ∧ inMem1.Wf ∧ bS.size ≤ inMem1.data.size) := by
+      have hpre10 : evalInstrs mod oracle wf 0 [0] (fn.body.take 10) [] locs0 st =
+          .normal [.i32 (if decide (UInt64.ofNat inMem0.pages < UInt64.ofNat needPages) then 1 else 0)] locs1 st := by
         simp [fn, Driver.mkFnCopyInFromSol, List.take, evalInstrs, stepInstrs, stepInstr,
-          locs0, locs1, hInGet, hneedCalc, boolToI32, Val.ty]
-      have htake12 : fn.body.take 12 = fn.body.take 11 ++
+          locs0, locs1, hInGet, hInIs64, hneedCalc, boolToI32, Val.ty]
+      have htake11 : fn.body.take 11 = fn.body.take 10 ++
           [.if_ .empty [
-            .local_get 2, .local_get 3, .i32_sub, .memory_grow (Lyt.memByte (tab.pos8 cfg.inArr)),
-            .i32_const 0xFFFFFFFF, .i32_eq, .if_ .empty [.unreachable] []] []] := rfl
-      rw [htake12, evalInstrs_append, hpre11]; dsimp only []
+            .local_get 2, .local_get 3, .i64_sub, .memory_grow (Lyt.memByte (tab.pos8 cfg.inArr)),
+            .i64_const 0xFFFFFFFFFFFFFFFF, .i64_eq, .if_ .empty [.unreachable] []] []] := rfl
+      rw [htake11, evalInstrs_append, hpre10]; dsimp only []
       by_cases hltP : inMem0.pages < needPages
-      · have hlt32 : UInt32.ofNat inMem0.pages < UInt32.ofNat needPages := by
-          rw [UInt32.lt_iff_toNat_lt, hcur32, hneed32]; exact hltP
-        simp only [hlt32, decide_true, ↓reduceIte, evalInstrs_singleton]
+      · have hlt64 : UInt64.ofNat inMem0.pages < UInt64.ofNat needPages := by
+          rw [UInt64.lt_iff_toNat_lt, hcur64, hneed64]; exact hltP
+        simp only [hlt64, decide_true, ↓reduceIte, evalInstrs_singleton]
         rw [evalInstr_if_empty_true]
         let delta := needPages - inMem0.pages
-        have hsub32 : UInt32.ofNat needPages - UInt32.ofNat inMem0.pages = UInt32.ofNat delta := by
-          apply UInt32.toNat_inj.mp
-          rw [UInt32.toNat_sub_of_le _ _ (by rw [UInt32.le_iff_toNat_le, hcur32, hneed32]; omega),
-            hneed32, hcur32, u32_ofNat_toNat_of_lt (by omega)]
+        have hsub64 : UInt64.ofNat needPages - UInt64.ofNat inMem0.pages = UInt64.ofNat delta := by
+          apply UInt64.toNat_inj.mp
+          rw [u64_sub_toNat_of_le (by rw [hcur64, hneed64]; omega),
+            hneed64, hcur64, u64_ofNat_toNat_of_lt (by omega)]
         have hInLtSz : Lyt.memByte (tab.pos8 cfg.inArr) < st.mems.size := (Array.getElem?_eq_some_iff.mp hInGet).1
         have hInGet' : st.mems[Lyt.memByte (tab.pos8 cfg.inArr)]'hInLtSz = inMem0 := (Array.getElem?_eq_some_iff.mp hInGet).2
-        have hdelta32 : (UInt32.ofNat delta).toNat = delta := u32_ofNat_toNat_of_lt (by omega)
-        have hloc2 : locs1[2]? = some (.i32 (UInt32.ofNat needPages)) := rfl
-        have hloc3 : locs1[3]? = some (.i32 (UInt32.ofNat inMem0.pages)) := rfl
+        have hdelta64 : (UInt64.ofNat delta).toNat = delta := u64_ofNat_toNat_of_lt (by omega)
+        have hloc2 : locs1[2]? = some (.i64 (UInt64.ofNat needPages)) := rfl
+        have hloc3 : locs1[3]? = some (.i64 (UInt64.ofNat inMem0.pages)) := rfl
         cases hok : (oracle st.growCount (Lyt.memByte (tab.pos8 cfg.inArr)) delta &&
-            decide (inMem0.pages + delta ≤ maxPages32) &&
-            decide (inMem0.pages + delta ≤ inMem0.max.getD maxPages32)) with
+            decide (inMem0.pages + delta ≤ maxPages64) &&
+            decide (inMem0.pages + delta ≤ inMem0.max.getD maxPages64)) with
         | false =>
           refine ⟨.trap, ?_, Or.inl rfl⟩
-          simp [evalInstrs, stepInstrs, stepInstr, hloc2, hloc3, hsub32, hInLtSz, hInGet',
-            hdelta32, hok, boolToI32_true]
+          simp [evalInstrs, stepInstrs, stepInstr, hloc2, hloc3, hsub64, hInLtSz, hInGet',
+            hInIs64, memAddrNat, maxPagesOf, hdelta64, hok, boolToI32_true]
         | true =>
-          have hpg0Ne : (UInt32.ofNat inMem0.pages == 0xFFFFFFFF) = false := by
+          have hpg0Ne : (UInt64.ofNat inMem0.pages == 0xFFFFFFFFFFFFFFFF) = false := by
             apply beq_false_of_ne; intro heq
-            have := congrArg UInt32.toNat heq
-            rw [hcur32, show (0xFFFFFFFF : UInt32).toNat = 4294967295 by decide] at this
-            have := hInA8.memWf.2.1; simp only [maxPages32] at this; omega
+            have := congrArg UInt64.toNat heq
+            rw [hcur64, show (0xFFFFFFFFFFFFFFFF : UInt64).toNat = 18446744073709551615 by decide] at this
+            have := hInA8.memWf.2.1; rw [hmpOf] at this; omega
           have hwf1 : MemInst.Wf { inMem0 with
               pages := inMem0.pages + delta
               data := inMem0.data ++ Array.replicate (delta * pageSize) 0 } := by
             simp only [Bool.and_eq_true, decide_eq_true_eq] at hok
-            refine ⟨by simp [hInA8.memWf.1, Nat.add_mul], hok.1.2, fun mx hmx => ?_⟩
+            refine ⟨by simp [hInA8.memWf.1, Nat.add_mul], by simpa [hmpOf] using hok.1.2, fun mx hmx => ?_⟩
             dsimp at hmx; have h1 := hok.2; rw [hmx] at h1; exact h1
           have hfit1 : bS.size ≤ (inMem0.data ++ Array.replicate (delta * pageSize) 0).size := by
             rw [hwf1.1, hps]; simp only [delta, needPages]; omega
@@ -357,35 +352,35 @@ theorem evalCall_fnCopyInFromSol {tab : L.Tab} {fnTree : L.NTree} {p : L.Prog} {
               { inMem0 with pages := inMem0.pages + delta, data := inMem0.data ++ Array.replicate (delta * pageSize) 0 } hInLtSz
             growCount := st.growCount + 1 }
           refine ⟨.normal [] locs1 st1, ?_, Or.inr ⟨st1, _, rfl, rfl, by simp [st1],
-            Array.getElem?_set_self hInLtSz, fun j hj => Array.getElem?_set_ne hInLtSz (Ne.symm hj), hwf1, hfit1⟩⟩
+            Array.getElem?_set_self hInLtSz, fun j hj => Array.getElem?_set_ne hInLtSz (Ne.symm hj), hInIs64, hwf1, hfit1⟩⟩
           have hpreGrow : evalInstrs mod oracle wf 0 [0, 0]
-              [.local_get 2, .local_get 3, .i32_sub, .memory_grow (Lyt.memByte (tab.pos8 cfg.inArr)),
-               .i32_const 0xFFFFFFFF, .i32_eq] [] locs1 st =
+              [.local_get 2, .local_get 3, .i64_sub, .memory_grow (Lyt.memByte (tab.pos8 cfg.inArr)),
+               .i64_const 0xFFFFFFFFFFFFFFFF, .i64_eq] [] locs1 st =
               .normal [.i32 0] locs1 st1 := by
-            simp [evalInstrs, stepInstrs, stepInstr, hloc2, hloc3, hsub32, hInLtSz, hInGet',
-              hdelta32, hok, hpg0Ne, boolToI32_false, st1]
-          have hgsplit : ([.local_get 2, .local_get 3, .i32_sub, .memory_grow (Lyt.memByte (tab.pos8 cfg.inArr)),
-              .i32_const 0xFFFFFFFF, .i32_eq, .if_ .empty [.unreachable] []] : List Instr) =
-              [.local_get 2, .local_get 3, .i32_sub, .memory_grow (Lyt.memByte (tab.pos8 cfg.inArr)),
-               .i32_const 0xFFFFFFFF, .i32_eq] ++ [.if_ .empty [.unreachable] []] := rfl
+            simp [evalInstrs, stepInstrs, stepInstr, hloc2, hloc3, hsub64, hInLtSz, hInGet',
+              hInIs64, memAddrNat, maxPagesOf, hdelta64, hok, hpg0Ne, boolToI32_false, st1]
+          have hgsplit : ([.local_get 2, .local_get 3, .i64_sub, .memory_grow (Lyt.memByte (tab.pos8 cfg.inArr)),
+              .i64_const 0xFFFFFFFFFFFFFFFF, .i64_eq, .if_ .empty [.unreachable] []] : List Instr) =
+              [.local_get 2, .local_get 3, .i64_sub, .memory_grow (Lyt.memByte (tab.pos8 cfg.inArr)),
+               .i64_const 0xFFFFFFFFFFFFFFFF, .i64_eq] ++ [.if_ .empty [.unreachable] []] := rfl
           rw [hgsplit, evalInstrs_append, hpreGrow]; dsimp only []
           rw [evalInstrs_singleton, evalInstr_if_empty_false, evalInstrs_nil]
-      · have hnlt32 : ¬ (UInt32.ofNat inMem0.pages < UInt32.ofNat needPages) := by
-          rw [UInt32.lt_iff_toNat_lt, hcur32, hneed32]; omega
-        simp only [hnlt32, decide_false, Bool.false_eq_true, ↓reduceIte, evalInstrs_singleton]
-        refine ⟨.normal [] locs1 st, ?_, Or.inr ⟨st, inMem0, rfl, rfl, rfl, hInGet, fun _ _ => rfl, hInA8.memWf, ?_⟩⟩
+      · have hnlt64 : ¬ (UInt64.ofNat inMem0.pages < UInt64.ofNat needPages) := by
+          rw [UInt64.lt_iff_toNat_lt, hcur64, hneed64]; omega
+        simp only [hnlt64, decide_false, Bool.false_eq_true, ↓reduceIte, evalInstrs_singleton]
+        refine ⟨.normal [] locs1 st, ?_, Or.inr ⟨st, inMem0, rfl, rfl, rfl, hInGet, fun _ _ => rfl, hInIs64, hInA8.memWf, ?_⟩⟩
         · rw [evalInstr_if_empty_false, evalInstrs_nil]
         · rw [hInA8.memWf.1, hps]; simp only [needPages] at hltP; omega
-    have hsplit : fn.body = fn.body.take 12 ++
+    have hsplit : fn.body = fn.body.take 11 ++
         [.local_get 0, .global_set (Lyt.gLen (tab.pos8 cfg.inArr)), .i64_const 0, .local_set 1,
          .block .empty [.loop .empty [
            .local_get 1, .local_get 0, .i64_ge_u, .br_if 1,
-           .local_get 1, .i32_wrap_i64, .local_get 1, .i32_wrap_i64,
+           .local_get 1, .local_get 1,
            .i32_load8_u { align := 0, memIdx := Lyt.memSol, offset := 0 },
            .i32_store8 { align := 0, memIdx := Lyt.memByte (tab.pos8 cfg.inArr), offset := 0 },
            .local_get 1, .i64_const 1, .i64_add, .local_set 1, .br 0]]] := rfl
     rw [hsplit, evalInstrs_append]
-    obtain ⟨r, hr, htr | ⟨st1, inMem1, rfl, hgl1, hmsz1, hIn1, hOth1, hWf1, hFit1⟩⟩ := hgrow
+    obtain ⟨r, hr, htr | ⟨st1, inMem1, rfl, hgl1, hmsz1, hIn1, hOth1, hInIs64_1, hWf1, hFit1⟩⟩ := hgrow
     · rw [hr, htr]; exact Or.inr (Or.inl rfl)
     · rw [hr]; dsimp only []
       have hgInLt : Lyt.gLen (tab.pos8 cfg.inArr) < Lyt.totalGlobals := by
@@ -408,14 +403,14 @@ theorem evalCall_fnCopyInFromSol {tab : L.Tab} {fnTree : L.NTree} {p : L.Prog} {
       have hsplit2 : ([.local_get 0, .global_set (Lyt.gLen (tab.pos8 cfg.inArr)), .i64_const 0, .local_set 1,
          .block .empty [.loop .empty [
            .local_get 1, .local_get 0, .i64_ge_u, .br_if 1,
-           .local_get 1, .i32_wrap_i64, .local_get 1, .i32_wrap_i64,
+           .local_get 1, .local_get 1,
            .i32_load8_u { align := 0, memIdx := Lyt.memSol, offset := 0 },
            .i32_store8 { align := 0, memIdx := Lyt.memByte (tab.pos8 cfg.inArr), offset := 0 },
            .local_get 1, .i64_const 1, .i64_add, .local_set 1, .br 0]]] : List Instr) =
          [.local_get 0, .global_set (Lyt.gLen (tab.pos8 cfg.inArr)), .i64_const 0, .local_set 1] ++
          [.block .empty [.loop .empty [
            .local_get 1, .local_get 0, .i64_ge_u, .br_if 1,
-           .local_get 1, .i32_wrap_i64, .local_get 1, .i32_wrap_i64,
+           .local_get 1, .local_get 1,
            .i32_load8_u { align := 0, memIdx := Lyt.memSol, offset := 0 },
            .i32_store8 { align := 0, memIdx := Lyt.memByte (tab.pos8 cfg.inArr), offset := 0 },
            .local_get 1, .i64_const 1, .i64_add, .local_set 1, .br 0]]] := rfl
@@ -426,12 +421,12 @@ theorem evalCall_fnCopyInFromSol {tab : L.Tab} {fnTree : L.NTree} {p : L.Prog} {
       have hSol2 : st2.mems[Lyt.memSol]? = some solMem := by
         dsimp only [st2]; rw [hOth1 _ (Ne.symm hneSol)]; exact hSolGet
       rcases evalLoop_copyInFromSol mod oracle (Lyt.memByte (tab.pos8 cfg.inArr)) Lyt.memSol bS solMem
-          hneSol hSolA8 hbSLt wf 0 (Nat.zero_le _) inMem1 st2 (.i32 (UInt32.ofNat needPages)) (.i32 (UInt32.ofNat inMem0.pages))
-          hSol2 hIn1 hWf1 hFit1 (fun _ hi => nomatch hi) with
-        he | ht | ⟨locs', st', inMem', hloop, hgl', hmsz', hIn', hOth', _, _, hWf', hFit', hAll'⟩
-      · rw [show locs1 = #[.i64 (UInt64.ofNat bS.size), .i64 (UInt64.ofNat 0), .i32 (UInt32.ofNat needPages), .i32 (UInt32.ofNat inMem0.pages)] from rfl, he]; exact Or.inl rfl
-      · rw [show locs1 = #[.i64 (UInt64.ofNat bS.size), .i64 (UInt64.ofNat 0), .i32 (UInt32.ofNat needPages), .i32 (UInt32.ofNat inMem0.pages)] from rfl, ht]; exact Or.inr (Or.inl rfl)
-      · rw [show locs1 = #[.i64 (UInt64.ofNat bS.size), .i64 (UInt64.ofNat 0), .i32 (UInt32.ofNat needPages), .i32 (UInt32.ofNat inMem0.pages)] from rfl, hloop]; dsimp only []
+          hneSol hSolA8 hbSLt wf 0 (Nat.zero_le _) inMem1 st2 (.i64 (UInt64.ofNat needPages)) (.i64 (UInt64.ofNat inMem0.pages))
+          hSol2 hIn1 hWf1 hInIs64_1 hFit1 (fun _ hi => nomatch hi) with
+        he | ht | ⟨locs', st', inMem', hloop, hgl', hmsz', hIn', hOth', _, _, his64', hWf', hFit', hAll'⟩
+      · rw [show locs1 = #[.i64 (UInt64.ofNat bS.size), .i64 (UInt64.ofNat 0), .i64 (UInt64.ofNat needPages), .i64 (UInt64.ofNat inMem0.pages)] from rfl, he]; exact Or.inl rfl
+      · rw [show locs1 = #[.i64 (UInt64.ofNat bS.size), .i64 (UInt64.ofNat 0), .i64 (UInt64.ofNat needPages), .i64 (UInt64.ofNat inMem0.pages)] from rfl, ht]; exact Or.inr (Or.inl rfl)
+      · rw [show locs1 = #[.i64 (UInt64.ofNat bS.size), .i64 (UInt64.ofNat 0), .i64 (UInt64.ofNat needPages), .i64 (UInt64.ofNat inMem0.pages)] from rfl, hloop]; dsimp only []
         right; right
         have hmemOth : ∀ j, j ≠ Lyt.memByte (tab.pos8 cfg.inArr) → st'.mems[j]? = st.mems[j]? := fun j hj => by
           rw [hOth' j hj]; dsimp only [st2]; exact hOth1 j hj
@@ -453,7 +448,7 @@ theorem evalCall_fnCopyInFromSol {tab : L.Tab} {fnTree : L.NTree} {p : L.Prog} {
             · subst haIn
               refine ⟨UInt64.ofNat bS.size, inMem', ?_, hIn', ?_⟩
               · rw [hgl']; exact Array.getElem?_set_self hltG1
-              · refine ⟨hWf', by simpa [cmpInCfg, L.Mem.arr8] using hbSLt,
+              · refine ⟨hWf', his64', by simpa [cmpInCfg, L.Mem.arr8] using hbSLt,
                   by simp [cmpInCfg, L.Mem.arr8],
                   by simpa [cmpInCfg, L.Mem.arr8] using hFit', ?_⟩
                 intro i hi
@@ -510,7 +505,7 @@ private theorem evalLoop_copyHdrfFromOut {tab : L.Tab} {Lyt : WasmLayout} {mod :
   intro outW hdrfW body fuel
   have hOutW : outW < Lyt.nw := wordIdx_lt hm hcfg.outDom
   have hHdrfW : hdrfW < Lyt.nw := wordIdx_lt hm hcfg.hdrfDom
-  have hcap : capWords = 2 ^ 28 := rfl
+  have hcap : capWords = 2 ^ 31 := rfl
   have hhwLe := hcfg.hdrHwLe
   have hNe : (↑cfg.hdrfArr : L.TieredArray) ≠ ↑cfg.outArr := by
     intro h; exact hcfg.outNeHdrf (L.TieredArray.t0_inj.mp h.symm)
@@ -707,7 +702,7 @@ theorem evalCall_fnCopyHdrfFromOut {tab : L.Tab} {fnTree : L.NTree} {p : L.Prog}
       dsimp only [st1]; rw [Array.getElem?_set_ne hltF (by simp [WasmLayout.gFrozenRO, WasmLayout.gLen]; omega)]; exact hHdrfGLen
     have hltH := (Array.getElem?_eq_some_iff.mp hHdrfGLen1).1
     let st2 := { st1 with globals := st1.globals.set (Lyt.gLen (tab.pos64 ↑cfg.hdrfArr)) (.i64 (UInt64.ofNat cfg.hdrHw)) hltH }
-    obtain ⟨arr0, hArr0Sz, hArr0Rel⟩ := Arr64Rel.resizeTo hHdrfA64.memWf hHdrfA64.maxEq hHdrfA64.pagesLe hcfg.hdrHwLe
+    obtain ⟨arr0, hArr0Sz, hArr0Rel⟩ := Arr64Rel.resizeTo hHdrfA64.memWf hHdrfA64.is64 hHdrfA64.maxEq hHdrfA64.pagesLe hcfg.hdrHwLe
     let m0 : L.Mem := { m with words := fun s => if s = ↑cfg.hdrfArr then arr0 else m.words s }
     have hglOth : ∀ g, g ≠ Lyt.gFrozenRO → g ≠ Lyt.gLen (tab.pos64 ↑cfg.hdrfArr) → st2.globals[g]? = st.globals[g]? := by
       intro g h1 h2
@@ -884,7 +879,7 @@ theorem evalInstrs_emitSeqMem0 {tab : L.Tab} {fnTree : L.NTree} {p : L.Prog} {cf
       arr8Rel := fun a ha => by
         have haLt := tab.pos8_lt ha
         obtain ⟨_, mem, _, hgm, ha8⟩ := hrel1.arr8Rel a ha
-        refine ⟨0, mem, ?_, by dsimp [st4, st3]; rw [hm2]; exact hgm, Arr8Rel.empty ha8.memWf⟩
+        refine ⟨0, mem, ?_, by dsimp [st4, st3]; rw [hm2]; exact hgm, Arr8Rel.empty ha8.memWf ha8.is64⟩
         dsimp only [st4, st3]
         rw [Array.getElem?_set_ne hltC (by simp [WasmLayout.gLen]; omega),
             Array.getElem?_set_ne hltO (by simp [WasmLayout.gLen]; omega)]
@@ -896,11 +891,11 @@ theorem evalInstrs_emitSeqMem0 {tab : L.Tab} {fnTree : L.NTree} {p : L.Prog} {cf
           refine ⟨0, outMem1, ?_, by dsimp [st4, st3]; rw [hm2]; exact hOutGet1, ?_⟩
           · dsimp only [st4]; rw [Array.getElem?_set_ne hltC (by simp [WasmLayout.gLen]; omega)]
             exact Array.getElem?_set_self hltO
-          · simpa [seqMem0Cfg, L.Mem.arr64] using Arr64Rel.empty hOutA64_1.memWf hOutA64_1.maxEq hOutA64_1.pagesLe
+          · simpa [seqMem0Cfg, L.Mem.arr64] using Arr64Rel.empty hOutA64_1.memWf hOutA64_1.is64 hOutA64_1.maxEq hOutA64_1.pagesLe
         · by_cases hsc : s = ↑cfg.ctlfArr
           · subst hsc
             refine ⟨0, ctlfMem1, Array.getElem?_set_self hltC, by dsimp [st4, st3]; rw [hm2]; exact hCtlfGet1, ?_⟩
-            simpa [seqMem0Cfg, L.Mem.arr64] using Arr64Rel.empty hCtlfA64_1.memWf hCtlfA64_1.maxEq hCtlfA64_1.pagesLe
+            simpa [seqMem0Cfg, L.Mem.arr64] using Arr64Rel.empty hCtlfA64_1.memWf hCtlfA64_1.is64 hCtlfA64_1.maxEq hCtlfA64_1.pagesLe
           · have hpO := tab.pos64_ne hs hcfg.outDom hso
             have hpC := tab.pos64_ne hs hcfg.ctlfDom hsc
             obtain ⟨len, mem, hgl, hgm, ha64⟩ := hrel1.arr64Rel s hs
@@ -917,17 +912,17 @@ theorem evalInstrs_emitSeqMem0 {tab : L.Tab} {fnTree : L.NTree} {p : L.Prog} {cf
 /-! ## Common return-extraction helper for `ca_start*` / `ca_check_b` -/
 
 private theorem loadHostBytes_zero_len {st stN : Store} {idx : Nat} {bs : ByteArray}
-    (hm0 : st.mems[idx]? = some { pages := 0, max := some capPages, data := #[] })
+    (hm0 : st.mems[idx]? = some { pages := 0, max := some capPages, is64 := true, data := #[] })
     (hld : loadHostBytes st idx bs = some stN) : bs.size ≤ maxByteLen := by
   simp only [loadHostBytes] at hld
   split at hld
   · rename_i hlt
     rw [Array.getElem?_eq_getElem hlt] at hm0
-    have hEq : st.mems[idx]'hlt = { pages := 0, max := some capPages, data := #[] } := Option.some.inj hm0
+    have hEq : st.mems[idx]'hlt = { pages := 0, max := some capPages, is64 := true, data := #[] } := Option.some.inj hm0
     simp only [hEq, Option.getD_some] at hld
     split at hld
     · rename_i hok
-      simp only [Bool.and_eq_true, decide_eq_true_eq, Nat.zero_max, pageSize, capPages, maxPages32, maxByteLen] at hok ⊢
+      simp only [Bool.and_eq_true, decide_eq_true_eq, Nat.zero_max, pageSize, capPages, maxPagesOf, maxPages64, maxByteLen] at hok ⊢
       have h2 := hok.2
       omega
     · cases hld
@@ -1036,16 +1031,16 @@ theorem evalCall_caStart {tab : L.Tab} {fnTree : L.NTree} {p : L.Prog} {cfg : Dr
   simp only [WasmLayout.memByte] at hloadB hloadPb
   have hbLen : b.size ≤ maxByteLen :=
     loadHostBytes_zero_len (hspec0.arrMems (tab.pos8 cfg.inArr) (by omega)) hloadB
-  obtain ⟨st1', inMem, hloadB', hmsz1, hgl1, hInGet1, hOth1, hInMax1, hInPg1, hInFit1, hInA8⟩ :=
+  obtain ⟨st1', inMem, hloadB', hmsz1, hgl1, hInGet1, hOth1, _, hInMax1, hInPg1, hInFit1, hInA8⟩ :=
     loadHostBytes_spec (hspec0.arrMems (tab.pos8 cfg.inArr) (by omega))
-      ⟨rfl, Nat.zero_le _, fun mx hmx => by cases hmx; exact Nat.zero_le _⟩ rfl (Nat.zero_le _) hbLen
+      ⟨rfl, Nat.zero_le _, fun mx hmx => by cases hmx; exact Nat.zero_le _⟩ rfl rfl (Nat.zero_le _) hbLen
   rw [hloadB'] at hloadB; cases hloadB
-  have hPb0 : st1.mems[tab.pos8 cfg.pbArr]? = some { pages := 0, max := some capPages, data := #[] } := by
+  have hPb0 : st1.mems[tab.pos8 cfg.pbArr]? = some { pages := 0, max := some capPages, is64 := true, data := #[] } := by
     rw [hOth1 _ (by omega)]
     exact hspec0.arrMems (tab.pos8 cfg.pbArr) (by omega)
   have hpbLen : pb.size ≤ maxByteLen := loadHostBytes_zero_len hPb0 hloadPb
-  obtain ⟨st2', pbMem, hloadPb', hmsz2, hgl2, hPbGet2, hOth2, hPbMax2, hPbPg2, hPbFit2, hPbA8⟩ :=
-    loadHostBytes_spec hPb0 ⟨rfl, Nat.zero_le _, fun mx hmx => by cases hmx; exact Nat.zero_le _⟩ rfl (Nat.zero_le _) hpbLen
+  obtain ⟨st2', pbMem, hloadPb', hmsz2, hgl2, hPbGet2, hOth2, _, hPbMax2, hPbPg2, hPbFit2, hPbA8⟩ :=
+    loadHostBytes_spec hPb0 ⟨rfl, Nat.zero_le _, fun mx hmx => by cases hmx; exact Nat.zero_le _⟩ rfl rfl (Nat.zero_le _) hpbLen
   rw [hloadPb'] at hloadPb; cases hloadPb
   refine ⟨hbLen, hpbLen, ?_⟩
   simp only [invokeExport, findExportFunc_caStart] at hcall
@@ -1101,7 +1096,7 @@ theorem evalCall_caStart {tab : L.Tab} {fnTree : L.NTree} {p : L.Prog} {cfg : Dr
           have heqLen := hfr1.lensEq (tab.pos64 ↑cfg.outArr) (by omega)
           rw [hgl, hgl0] at heqLen
           have h2 : len = len0 := Val.i64.inj (Option.some.inj heqLen)
-          have := ha64.lenLt; have hcap : capWords = 2 ^ 28 := rfl
+          have := ha64.lenLt; have hcap : capWords = 2 ^ 31 := rfl
           have hsz1 : (UInt64.ofNat (m₁.arr64 cfg.outArr).size).toNat = (UInt64.ofNat capWords).toNat := by
             rw [← ha64.lenEq, h2, ha64_0.lenEq]; simp [loadMemCfg, L.Mem.arr64]
           rw [u64_ofNat_toNat_of_lt (by omega), u64_ofNat_toNat_of_lt (by omega)] at hsz1; exact hsz1
@@ -1242,23 +1237,23 @@ theorem evalCall_caStartC {tab : L.Tab} {fnTree : L.NTree} {p : L.Prog} {cfg : D
   have hnb := hm.nbEq; have hnw := hm.nwEq; have hng := hm.ngEq
   simp only [WasmLayout.memByte] at hloadC hloadPb
   have hbCLen := loadHostBytes_zero_len (hspec0.arrMems (tab.pos8 cfg.inArr) (by omega)) hloadC
-  obtain ⟨st1', inMem, hloadC', hmsz1, hgl1, hInGet1, hOth1, _, hInPg1, hInFit1, hInA8⟩ :=
+  obtain ⟨st1', inMem, hloadC', hmsz1, hgl1, hInGet1, hOth1, _, _, hInPg1, hInFit1, hInA8⟩ :=
     loadHostBytes_spec (hspec0.arrMems (tab.pos8 cfg.inArr) (by omega))
-      ⟨rfl, Nat.zero_le _, fun mx hmx => by cases hmx; exact Nat.zero_le _⟩ rfl (Nat.zero_le _) hbCLen
+      ⟨rfl, Nat.zero_le _, fun mx hmx => by cases hmx; exact Nat.zero_le _⟩ rfl rfl (Nat.zero_le _) hbCLen
   rw [hloadC'] at hloadC; cases hloadC
-  have hSol0 : st1.mems[Lyt.memSol]? = some { pages := 0, max := some capPages, data := #[] } := by
+  have hSol0 : st1.mems[Lyt.memSol]? = some { pages := 0, max := some capPages, is64 := true, data := #[] } := by
     rw [hOth1 _ (by simp [WasmLayout.memSol]; omega)]; exact hspec0.solMem
   have hbSLen := loadHostBytes_zero_len hSol0 hloadS
-  obtain ⟨st2', solMem, hloadS', hmsz2, hgl2, hSolGet2, hOth2, _, hSolPg2, hSolFit2, hSolA8⟩ :=
-    loadHostBytes_spec hSol0 ⟨rfl, Nat.zero_le _, fun mx hmx => by cases hmx; exact Nat.zero_le _⟩ rfl (Nat.zero_le _) hbSLen
+  obtain ⟨st2', solMem, hloadS', hmsz2, hgl2, hSolGet2, hOth2, _, _, hSolPg2, hSolFit2, hSolA8⟩ :=
+    loadHostBytes_spec hSol0 ⟨rfl, Nat.zero_le _, fun mx hmx => by cases hmx; exact Nat.zero_le _⟩ rfl rfl (Nat.zero_le _) hbSLen
   rw [hloadS'] at hloadS; cases hloadS
-  have hPb0 : st2.mems[tab.pos8 cfg.pbArr]? = some { pages := 0, max := some capPages, data := #[] } := by
+  have hPb0 : st2.mems[tab.pos8 cfg.pbArr]? = some { pages := 0, max := some capPages, is64 := true, data := #[] } := by
     rw [hOth2 _ (by simp [WasmLayout.memSol]; omega),
         hOth1 _ (by omega)]
     exact hspec0.arrMems (tab.pos8 cfg.pbArr) (by omega)
   have hpbLen := loadHostBytes_zero_len hPb0 hloadPb
-  obtain ⟨st3', pbMem, hloadPb', hmsz3, hgl3, hPbGet3, hOth3, _, hPbPg3, hPbFit3, hPbA8⟩ :=
-    loadHostBytes_spec hPb0 ⟨rfl, Nat.zero_le _, fun mx hmx => by cases hmx; exact Nat.zero_le _⟩ rfl (Nat.zero_le _) hpbLen
+  obtain ⟨st3', pbMem, hloadPb', hmsz3, hgl3, hPbGet3, hOth3, _, _, hPbPg3, hPbFit3, hPbA8⟩ :=
+    loadHostBytes_spec hPb0 ⟨rfl, Nat.zero_le _, fun mx hmx => by cases hmx; exact Nat.zero_le _⟩ rfl rfl (Nat.zero_le _) hpbLen
   rw [hloadPb'] at hloadPb; cases hloadPb
   refine ⟨hbCLen, hbSLen, hpbLen, ?_⟩
   simp only [invokeExport, findExportFunc_caStartC] at hcall
@@ -1279,7 +1274,7 @@ theorem evalCall_caStartC {tab : L.Tab} {fnTree : L.NTree} {p : L.Prog} {cfg : D
     have hSolGet3 : st3.mems[Lyt.memSol]? = some solMem := by
       rw [hOth3 _ (by simp [WasmLayout.memSol]; omega)]; exact hSolGet2
     rw [evalInstrs_emitCheckHostByteBuf_ok Lyt mod oracle wf [1] Lyt.memSol 1 bS.size solMem locs0 st3
-      rfl hSolGet3 hbSLen hSolPg2 hSolFit2] at hcall
+      rfl hSolGet3 hSolA8.is64 hbSLen hSolPg2 hSolFit2] at hcall
     dsimp only [] at hcall
     obtain ⟨stInit, hevInit, hInitMems, hrelInit⟩ :=
       evalInstrs_emitInitLoadMem hm hcfg oracle wf [1] 0 2 bC pb locs0 st3 rfl rfl
@@ -1309,7 +1304,7 @@ theorem evalCall_caStartC {tab : L.Tab} {fnTree : L.NTree} {p : L.Prog} {cfg : D
       have heq := hF.lensEq (tab.pos64 ↑cfg.outArr) (by omega)
       rw [hglB, hglA] at heq
       have h2 : lB = lA := Val.i64.inj (Option.some.inj heq)
-      have := haB.lenLt; have hcap : capWords = 2 ^ 28 := rfl
+      have := haB.lenLt; have hcap : capWords = 2 ^ 31 := rfl
       have h3 : (UInt64.ofNat (mB.arr64 cfg.outArr).size).toNat = (UInt64.ofNat capWords).toNat := by
         rw [← haB.lenEq, h2, haA.lenEq, hSzA]
       rw [u64_ofNat_toNat_of_lt (by omega), u64_ofNat_toNat_of_lt (by omega)] at h3; exact h3
@@ -1639,16 +1634,16 @@ theorem evalCall_caStartA {tab : L.Tab} {fnTree : L.NTree} {p : L.Prog} {cfg : D
   simp only [WasmLayout.memByte] at hloadB hloadPb
   have hbLen : b.size ≤ maxByteLen :=
     loadHostBytes_zero_len (hspec0.arrMems (tab.pos8 cfg.inArr) (by omega)) hloadB
-  obtain ⟨st1', inMem, hloadB', hmsz1, hgl1, hInGet1, hOth1, _, hInPg1, hInFit1, hInA8⟩ :=
+  obtain ⟨st1', inMem, hloadB', hmsz1, hgl1, hInGet1, hOth1, _, _, hInPg1, hInFit1, hInA8⟩ :=
     loadHostBytes_spec (hspec0.arrMems (tab.pos8 cfg.inArr) (by omega))
-      ⟨rfl, Nat.zero_le _, fun mx hmx => by cases hmx; exact Nat.zero_le _⟩ rfl (Nat.zero_le _) hbLen
+      ⟨rfl, Nat.zero_le _, fun mx hmx => by cases hmx; exact Nat.zero_le _⟩ rfl rfl (Nat.zero_le _) hbLen
   rw [hloadB'] at hloadB; cases hloadB
-  have hPb0 : st1.mems[tab.pos8 cfg.pbArr]? = some { pages := 0, max := some capPages, data := #[] } := by
+  have hPb0 : st1.mems[tab.pos8 cfg.pbArr]? = some { pages := 0, max := some capPages, is64 := true, data := #[] } := by
     rw [hOth1 _ (by omega)]
     exact hspec0.arrMems (tab.pos8 cfg.pbArr) (by omega)
   have hpbLen : pb.size ≤ maxByteLen := loadHostBytes_zero_len hPb0 hloadPb
-  obtain ⟨st2', pbMem, hloadPb', hmsz2, hgl2, hPbGet2, hOth2, _, hPbPg2, hPbFit2, hPbA8⟩ :=
-    loadHostBytes_spec hPb0 ⟨rfl, Nat.zero_le _, fun mx hmx => by cases hmx; exact Nat.zero_le _⟩ rfl (Nat.zero_le _) hpbLen
+  obtain ⟨st2', pbMem, hloadPb', hmsz2, hgl2, hPbGet2, hOth2, _, _, hPbPg2, hPbFit2, hPbA8⟩ :=
+    loadHostBytes_spec hPb0 ⟨rfl, Nat.zero_le _, fun mx hmx => by cases hmx; exact Nat.zero_le _⟩ rfl rfl (Nat.zero_le _) hpbLen
   rw [hloadPb'] at hloadPb; cases hloadPb
   refine ⟨hbLen, hpbLen, ?_⟩
   simp only [invokeExport, findExportFunc_caStartA] at hcall
@@ -1709,7 +1704,7 @@ theorem evalCall_caStartA {tab : L.Tab} {fnTree : L.NTree} {p : L.Prog} {cfg : D
         have heq := hfr1.lensEq (tab.pos64 s) (by omega)
         rw [hgl1', hgl0'] at heq
         have h2 : l1 = l0 := Val.i64.inj (Option.some.inj heq)
-        have := ha1.lenLt; have hcap : capWords = 2 ^ 28 := rfl
+        have := ha1.lenLt; have hcap : capWords = 2 ^ 31 := rfl
         have h3 : (UInt64.ofNat (m₁.arr64 s).size).toNat = (UInt64.ofNat capWords).toNat := by
           rw [← ha1.lenEq, h2, ha0.lenEq]; simp [loadMemCfg, L.Mem.arr64]
         rw [u64_ofNat_toNat_of_lt (by omega), u64_ofNat_toNat_of_lt (by omega)] at h3; exact h3
@@ -1737,7 +1732,7 @@ structure WorkerInv (tab : L.Tab) (Lyt : WasmLayout) (cfg : DriverConfig)
     else
       st.mems.size = Lyt.totalMems ∧
       st.globals.size = Lyt.totalGlobals ∧
-      (∀ q < Lyt.nb + Lyt.nw, st.mems[q]? = some { pages := 0, max := some capPages, data := #[] }) ∧
+      (∀ q < Lyt.nb + Lyt.nw, st.mems[q]? = some { pages := 0, max := some capPages, is64 := true, data := #[] }) ∧
       (∃ romMem, st.mems[Lyt.memRom]? = some romMem ∧ RomRel tab.rom romMem) ∧
       st.globals[0]? = some (.i32 0) ∧ st.globals[1]? = some (.i32 0) ∧
       (∀ i, 2 ≤ i → i < Lyt.totalGlobals → st.globals[i]? = some (.i64 0)) ∧
@@ -1758,7 +1753,7 @@ theorem workerInv_init {tab : L.Tab} {fnTree : L.NTree} {p : L.Prog} {cfg : Driv
   have hspec0 : InitStoreSpec tab Lyt st0 := hspec0
   obtain ⟨stW', bufMem, hload', hmsz, hgl, hbufGet, hoth, hbufRel⟩ :=
     loadHostBytes_memBufRel hspec0.bufMem ⟨rfl, Nat.zero_le _, fun mx hmx => by cases hmx; exact Nat.zero_le _⟩
-      rfl (Nat.zero_le _) hBlen hbsSz hbsW
+      rfl rfl (Nat.zero_le _) hBlen hbsSz hbsW
   rw [hload'] at hload; cases hload
   refine ⟨⟨bufMem, hbufGet, hbufRel⟩, ?_⟩
   simp only [Bool.false_eq_true, ↓reduceIte]
@@ -1830,7 +1825,7 @@ private theorem evalLoop_loadOneFrozen {tab : L.Tab} {Lyt : WasmLayout} {mod : M
       .local_get 8, .local_get 7, .i64_ge_u, .br_if 1,
       .local_get 8,
       .local_get 3, .local_get 6, .i64_add, .local_get 8, .i64_add,
-      .i64_const 3, .i64_shl, .i32_wrap_i64,
+      .i64_const 3, .i64_shl,
       .i64_load { align := 3, memIdx := Lyt.memBuf, offset := 0 },
       .call (Lyt.fnSt64 wIdx),
       .local_get 8, .i64_const 1, .i64_add, .local_set 8,
@@ -1856,7 +1851,7 @@ private theorem evalLoop_loadOneFrozen {tab : L.Tab} {Lyt : WasmLayout} {mod : M
         m'.arr64 a = B.extract off (off + len) := by
   intro wIdx body fuel
   have hwIdx : wIdx < Lyt.nw := wordIdx_lt hm haDom
-  have hcap : capWords = 2 ^ 28 := rfl
+  have hcap : capWords = 2 ^ 31 := rfl
   have hBlen := hBufRel.lenLe
   induction fuel with
   | zero =>
@@ -1875,8 +1870,8 @@ private theorem evalLoop_loadOneFrozen {tab : L.Tab} {Lyt : WasmLayout} {mod : M
       intro i hi1 hi2; rw [hPre i (by omega)]; simp [Array.getElem_extract]
     · have hlt : k < len := by omega
       have hnge : ¬ (UInt64.ofNat len ≤ UInt64.ofNat k) := by rw [UInt64.le_iff_toNat_le, hk64, hlen64]; omega
-      have haddr' : ((off + k) % 4294967296) <<< 3 % 4294967296 = 8 * (off + k) := by
-        rw [Nat.mod_eq_of_lt (by omega), Nat.shiftLeft_eq, show 2 ^ 3 = 8 by decide, Nat.mod_eq_of_lt (by omega)]; omega
+      have haddr' : ((off + k) % 18446744073709551616) <<< 3 % 18446744073709551616 = 8 * (off + k) := by
+        rw [Nat.mod_eq_of_lt (by omega), Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by omega)]; omega
       have hword : readU64LE bufMem.data (8 * (off + k)) = some (B[off + k]'(by omega)) :=
         hBufRel.words (off + k) (by omega)
       let v := B[off + k]'(by omega)
@@ -1885,14 +1880,14 @@ private theorem evalLoop_loadOneFrozen {tab : L.Tab} {Lyt : WasmLayout} {mod : M
       have hpre : evalInstrs mod oracle 0 1 [0, 0, 0, 1]
           [.local_get 8, .local_get 7, .i64_ge_u, .br_if 1, .local_get 8,
            .local_get 3, .local_get 6, .i64_add, .local_get 8, .i64_add,
-           .i64_const 3, .i64_shl, .i32_wrap_i64,
+           .i64_const 3, .i64_shl,
            .i64_load { align := 3, memIdx := Lyt.memBuf, offset := 0 }] [] locs st =
           .normal [.i64 v, .i64 (UInt64.ofNat k)] locs st := by
-        simp [evalInstrs, stepInstrs, stepInstr, locs, hnge, boolToI32_false, hBufGet, haddr', hword, v]
+        simp [evalInstrs, stepInstrs, stepInstr, locs, hnge, boolToI32_false, hBufGet, memAddrNat, hBufRel.is64, haddr', hword, v]
       have hsplit : body =
           [.local_get 8, .local_get 7, .i64_ge_u, .br_if 1, .local_get 8,
            .local_get 3, .local_get 6, .i64_add, .local_get 8, .i64_add,
-           .i64_const 3, .i64_shl, .i32_wrap_i64,
+           .i64_const 3, .i64_shl,
            .i64_load { align := 3, memIdx := Lyt.memBuf, offset := 0 }] ++
           [.call (Lyt.fnSt64 wIdx), .local_get 8, .i64_const 1, .i64_add, .local_set 8, .br 0] := rfl
       rw [hsplit, evalInstrs_append, hpre]; dsimp only []
@@ -1922,8 +1917,8 @@ private theorem evalLoop_loadOneFrozen {tab : L.Tab} {Lyt : WasmLayout} {mod : M
       intro i hi1 hi2; rw [hPre i (by omega)]; simp [Array.getElem_extract]
     · have hlt : k < len := by omega
       have hnge : ¬ (UInt64.ofNat len ≤ UInt64.ofNat k) := by rw [UInt64.le_iff_toNat_le, hk64, hlen64]; omega
-      have haddr' : ((off + k) % 4294967296) <<< 3 % 4294967296 = 8 * (off + k) := by
-        rw [Nat.mod_eq_of_lt (by omega), Nat.shiftLeft_eq, show 2 ^ 3 = 8 by decide, Nat.mod_eq_of_lt (by omega)]; omega
+      have haddr' : ((off + k) % 18446744073709551616) <<< 3 % 18446744073709551616 = 8 * (off + k) := by
+        rw [Nat.mod_eq_of_lt (by omega), Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by omega)]; omega
       have hword : readU64LE bufMem.data (8 * (off + k)) = some (B[off + k]'(by omega)) :=
         hBufRel.words (off + k) (by omega)
       let v := B[off + k]'(by omega)
@@ -1931,14 +1926,14 @@ private theorem evalLoop_loadOneFrozen {tab : L.Tab} {Lyt : WasmLayout} {mod : M
       have hpre : evalInstrs mod oracle (fuel + 1) 1 [0, 0, 0, 1]
           [.local_get 8, .local_get 7, .i64_ge_u, .br_if 1, .local_get 8,
            .local_get 3, .local_get 6, .i64_add, .local_get 8, .i64_add,
-           .i64_const 3, .i64_shl, .i32_wrap_i64,
+           .i64_const 3, .i64_shl,
            .i64_load { align := 3, memIdx := Lyt.memBuf, offset := 0 }] [] locs st =
           .normal [.i64 v, .i64 (UInt64.ofNat k)] locs st := by
-        simp [evalInstrs, stepInstrs, stepInstr, locs, hnge, boolToI32_false, hBufGet, haddr', hword, v]
+        simp [evalInstrs, stepInstrs, stepInstr, locs, hnge, boolToI32_false, hBufGet, memAddrNat, hBufRel.is64, haddr', hword, v]
       have hsplit : body =
           [.local_get 8, .local_get 7, .i64_ge_u, .br_if 1, .local_get 8,
            .local_get 3, .local_get 6, .i64_add, .local_get 8, .i64_add,
-           .i64_const 3, .i64_shl, .i32_wrap_i64,
+           .i64_const 3, .i64_shl,
            .i64_load { align := 3, memIdx := Lyt.memBuf, offset := 0 }] ++
           [.call (Lyt.fnSt64 wIdx), .local_get 8, .i64_const 1, .i64_add, .local_set 8, .br 0] := rfl
       rw [hsplit, evalInstrs_append, hpre]; dsimp only []
@@ -2030,18 +2025,18 @@ private theorem evalInstrs_emitLoadOneFrozen {tab : L.Tab} {Lyt : WasmLayout} {m
       (∀ s, s ≠ a → m'.words s = m.words s) ∧
       m'.arr64 a = bufImgCfg B i := by
   intro locs
-  have hcap : capWords = 2 ^ 28 := rfl
+  have hcap : capWords = 2 ^ 31 := rfl
   have hBlen := hBufRel.lenLe
   have h8lt : 8 + 2 * i < B.size := by omega
   have h9lt : 9 + 2 * i < B.size := hiHdr
-  have hOffAddr : ((((0 : UInt64) + UInt64.ofNat (8 + 2 * i)) <<< 3).toUInt32).toNat = 8 * (8 + 2 * i) := by
+  have hOffAddr : (((0 : UInt64) + UInt64.ofNat (8 + 2 * i)) <<< 3).toNat = 8 * (8 + 2 * i) := by
     rw [UInt64.zero_add]
     have h1 : (UInt64.ofNat (8 + 2 * i)).toNat < capWords := by rw [u64_ofNat_toNat_of_lt (by omega)]; omega
-    have := u64_shl3_u32 h1; rwa [u64_ofNat_toNat_of_lt (by omega)] at this
-  have hLenAddr : ((((0 : UInt64) + UInt64.ofNat (9 + 2 * i)) <<< 3).toUInt32).toNat = 8 * (9 + 2 * i) := by
+    have := u64_shl3 h1; rwa [u64_ofNat_toNat_of_lt (by omega)] at this
+  have hLenAddr : (((0 : UInt64) + UInt64.ofNat (9 + 2 * i)) <<< 3).toNat = 8 * (9 + 2 * i) := by
     rw [UInt64.zero_add]
     have h1 : (UInt64.ofNat (9 + 2 * i)).toNat < capWords := by rw [u64_ofNat_toNat_of_lt (by omega)]; omega
-    have := u64_shl3_u32 h1; rwa [u64_ofNat_toNat_of_lt (by omega)] at this
+    have := u64_shl3 h1; rwa [u64_ofNat_toNat_of_lt (by omega)] at this
   let offW := B[8 + 2 * i]'h8lt
   let lenW := B[9 + 2 * i]'h9lt
   have hOffRd := hBufRel.words (8 + 2 * i) h8lt
@@ -2049,9 +2044,9 @@ private theorem evalInstrs_emitLoadOneFrozen {tab : L.Tab} {Lyt : WasmLayout} {m
   let locsMid : Array Val := #[loc0, loc1, loc2, .i64 0, loc4, .i64 (UInt64.ofNat B.size), .i64 offW, .i64 loc7, .i64 loc8]
   let locs1 : Array Val := #[loc0, loc1, loc2, .i64 0, loc4, .i64 (UInt64.ofNat B.size), .i64 offW, .i64 lenW, .i64 loc8]
   have hload2 : evalInstrs mod oracle fuel 1 [0, 1]
-      [.local_get 3, .i64_const (UInt64.ofNat (8 + 2 * i)), .i64_add, .i64_const 3, .i64_shl, .i32_wrap_i64,
+      [.local_get 3, .i64_const (UInt64.ofNat (8 + 2 * i)), .i64_add, .i64_const 3, .i64_shl,
        .i64_load { align := 3, memIdx := Lyt.memBuf, offset := 0 }, .local_set 6,
-       .local_get 3, .i64_const (UInt64.ofNat (9 + 2 * i)), .i64_add, .i64_const 3, .i64_shl, .i32_wrap_i64,
+       .local_get 3, .i64_const (UInt64.ofNat (9 + 2 * i)), .i64_add, .i64_const 3, .i64_shl,
        .i64_load { align := 3, memIdx := Lyt.memBuf, offset := 0 }, .local_set 7] [] locs st =
       .normal [] locs1 st := by
     have hloc3 : locs[3]? = some (.i64 0) := rfl
@@ -2063,8 +2058,7 @@ private theorem evalInstrs_emitLoadOneFrozen {tab : L.Tab} {Lyt : WasmLayout} {m
     rw [evalInstrs_cons]; simp only [evalInstr, stepInstr]
     rw [evalInstrs_cons]; simp only [evalInstr, stepInstr]
     rw [evalInstrs_cons]; simp only [evalInstr, stepInstr]
-    rw [evalInstrs_cons]; simp only [evalInstr, stepInstr]
-    rw [evalInstrs_cons]; simp only [evalInstr, stepInstr, hBufGet, Nat.add_zero, hOffAddr, hOffRd]
+    rw [evalInstrs_cons]; simp only [evalInstr, stepInstr, hBufGet, memAddrNat, hBufRel.is64, ↓reduceIte, Nat.add_zero, hOffAddr, hOffRd]
     rw [evalInstrs_cons, evalInstr_local_set_i64 mod oracle fuel 1 [0, 1] [] locs st hloc6]
     dsimp only []
     have hset6 : locs.set 6 (.i64 offW) (by simp [locs]) = locsMid := rfl
@@ -2074,14 +2068,13 @@ private theorem evalInstrs_emitLoadOneFrozen {tab : L.Tab} {Lyt : WasmLayout} {m
     rw [evalInstrs_cons]; simp only [evalInstr, stepInstr]
     rw [evalInstrs_cons]; simp only [evalInstr, stepInstr]
     rw [evalInstrs_cons]; simp only [evalInstr, stepInstr]
-    rw [evalInstrs_cons]; simp only [evalInstr, stepInstr]
-    rw [evalInstrs_cons]; simp only [evalInstr, stepInstr, hBufGet, Nat.add_zero, hLenAddr, hLenRd]
+    rw [evalInstrs_cons]; simp only [evalInstr, stepInstr, hBufGet, memAddrNat, hBufRel.is64, ↓reduceIte, Nat.add_zero, hLenAddr, hLenRd]
     rw [evalInstrs_singleton, evalInstr_local_set_i64 mod oracle fuel 1 [0, 1] [] locsMid st hloc7m]
     rfl
   have hsplit1 : Driver.emitLoadOneFrozen tab Lyt i a 3 5 6 7 8 =
-      [.local_get 3, .i64_const (UInt64.ofNat (8 + 2 * i)), .i64_add, .i64_const 3, .i64_shl, .i32_wrap_i64,
+      [.local_get 3, .i64_const (UInt64.ofNat (8 + 2 * i)), .i64_add, .i64_const 3, .i64_shl,
        .i64_load { align := 3, memIdx := Lyt.memBuf, offset := 0 }, .local_set 6,
-       .local_get 3, .i64_const (UInt64.ofNat (9 + 2 * i)), .i64_add, .i64_const 3, .i64_shl, .i32_wrap_i64,
+       .local_get 3, .i64_const (UInt64.ofNat (9 + 2 * i)), .i64_add, .i64_const 3, .i64_shl,
        .i64_load { align := 3, memIdx := Lyt.memBuf, offset := 0 }, .local_set 7] ++
       [.local_get 6, .local_get 5, .i64_gt_u, .if_ .empty (Driver.emitDeclineRet Lyt) [],
        .local_get 7, .local_get 5, .local_get 6, .i64_sub, .i64_gt_u, .if_ .empty (Driver.emitDeclineRet Lyt) [],
@@ -2090,7 +2083,7 @@ private theorem evalInstrs_emitLoadOneFrozen {tab : L.Tab} {Lyt : WasmLayout} {m
        .block .empty [.loop .empty [
          .local_get 8, .local_get 7, .i64_ge_u, .br_if 1, .local_get 8,
          .local_get 3, .local_get 6, .i64_add, .local_get 8, .i64_add,
-         .i64_const 3, .i64_shl, .i32_wrap_i64,
+         .i64_const 3, .i64_shl,
          .i64_load { align := 3, memIdx := Lyt.memBuf, offset := 0 },
          .call (Lyt.fnSt64 (wordIdx tab a)),
          .local_get 8, .i64_const 1, .i64_add, .local_set 8, .br 0]]] := rfl
@@ -2161,7 +2154,7 @@ private theorem evalInstrs_emitLoadOneFrozen {tab : L.Tab} {Lyt : WasmLayout} {m
       have hlocs2Eq : locs1.set 8 (.i64 0) (by simp [locs1]) = locs2 := by
         simp [locs1, locs2, hoffEq, hlenEq]
       rw [hlocs2Eq]
-      obtain ⟨arr0, hArr0Sz, hArr0Rel⟩ := Arr64Rel.resizeTo haA64.memWf haA64.maxEq haA64.pagesLe hLenCap
+      obtain ⟨arr0, hArr0Sz, hArr0Rel⟩ := Arr64Rel.resizeTo haA64.memWf haA64.is64 haA64.maxEq haA64.pagesLe hLenCap
       let m0 : L.Mem := { m with words := fun s => if s = a then arr0 else m.words s }
       have hrel1 : MemRel tab Lyt false m0 st1 := {
         memsSize := hrel.memsSize
@@ -2311,7 +2304,7 @@ theorem evalCall_caCheckB {tab : L.Tab} {fnTree : L.NTree} {p : L.Prog} {cfg : D
   have hinv : WorkerInv tab Lyt cfg B r loaded st := hinv
   obtain ⟨checkIdx, checkFd, hfind, hget, hlook, hnp⟩ := hcfg.checkIdx
   have hnb := hm.nbEq; have hnw := hm.nwEq; have hnresEq := hm.nresEq; have hng := hm.ngEq
-  have hcap : capWords = 2 ^ 28 := rfl
+  have hcap : capWords = 2 ^ 31 := rfl
   obtain ⟨bufMem, hBufGet, hBufRel⟩ := hinv.bufRel
   have hBlen := hBufRel.lenLe
   -- Extract common store facts from `hinv.state` for both `loaded = false` and `loaded = true`
@@ -2353,29 +2346,29 @@ theorem evalCall_caCheckB {tab : L.Tab} {fnTree : L.NTree} {p : L.Prog} {cfg : D
       rw [UInt64.lt_iff_toNat_lt, hCap64, hBsz64]; omega
     have hPagesLe : bufMem.pages ≤ capPages := by
       have := hBufRel.memWf.2.2 capPages hBufRel.maxEq; exact this
-    have hCapPg : capPages = 32768 := rfl
-    have hMemLim : ((UInt32.ofNat bufMem.pages).toUInt64 <<< 13).toNat = bufMem.pages * 8192 := by
-      have hp32 : (UInt32.ofNat bufMem.pages).toNat = bufMem.pages := u32_ofNat_toNat_of_lt (by omega)
-      rw [UInt64.toNat_shiftLeft, show (UInt32.ofNat bufMem.pages).toUInt64.toNat = bufMem.pages by simpa using hp32,
+    have hCapPg : capPages = 262144 := rfl
+    have hMemLim : (UInt64.ofNat bufMem.pages <<< 13).toNat = bufMem.pages * 8192 := by
+      have hp64 : (UInt64.ofNat bufMem.pages).toNat = bufMem.pages := u64_ofNat_toNat_of_lt (by omega)
+      rw [UInt64.toNat_shiftLeft, hp64,
           show (13 : UInt64).toNat % 64 = 13 by decide]
       rw [Nat.shiftLeft_eq, show (2 : Nat) ^ 13 = 8192 by decide, Nat.mod_eq_of_lt (by omega)]
-    have hng2 : ¬ ((UInt32.ofNat bufMem.pages).toUInt64 <<< 13 < UInt64.ofNat B.size) := by
+    have hng2 : ¬ (UInt64.ofNat bufMem.pages <<< 13 < UInt64.ofNat B.size) := by
       rw [UInt64.lt_iff_toNat_lt, hMemLim, hBsz64]
       have hfit := hBufRel.fit; have hwf := hBufRel.memWf.1; have hps : pageSize = 65536 := rfl; omega
     -- Split fn.body into: prefix checks, init-phase0, load-frozen, run-check
     have hBodySplit : fn.body =
         [ .local_get 0, .i64_const (UInt64.ofNat capWords), .i64_gt_u, .if_ .empty (Driver.emitDeclineRet Lyt) [],
-          .local_get 0, .memory_size Lyt.memBuf, .i64_extend_i32_u, .i64_const 13, .i64_shl, .i64_gt_u,
+          .local_get 0, .memory_size Lyt.memBuf, .i64_const 13, .i64_shl, .i64_gt_u,
           .if_ .empty (Driver.emitDeclineRet Lyt) [],
           .local_get 0, .i64_const (UInt64.ofNat hdrMinWords), .i64_lt_u, .if_ .empty (Driver.emitDeclineRet Lyt) [],
           .local_get 1, .i64_const highBit, .i64_ge_u, .if_ .empty (Driver.emitDeclineRet Lyt) [],
           .local_get 1, .local_set 2, .i64_const 0, .local_set 3, .i64_const 1, .local_set 4,
-          .local_get 2, .i32_const 16, .i64_load { align := 3, memIdx := Lyt.memBuf, offset := 0 }, .i64_ge_u,
+          .local_get 2, .i64_const 16, .i64_load { align := 3, memIdx := Lyt.memBuf, offset := 0 }, .i64_ge_u,
           .if_ .empty [
-            .i32_const 40, .i64_load { align := 3, memIdx := Lyt.memBuf, offset := 0 }, .i64_const 0, .i64_ne,
+            .i64_const 40, .i64_load { align := 3, memIdx := Lyt.memBuf, offset := 0 }, .i64_const 0, .i64_ne,
             .if_ .empty [
-              .local_get 2, .i32_const 16, .i64_load { align := 3, memIdx := Lyt.memBuf, offset := 0 }, .i64_sub, .local_set 2,
-              .i32_const 40, .i64_load { align := 3, memIdx := Lyt.memBuf, offset := 0 }, .local_set 3,
+              .local_get 2, .i64_const 16, .i64_load { align := 3, memIdx := Lyt.memBuf, offset := 0 }, .i64_sub, .local_set 2,
+              .i64_const 40, .i64_load { align := 3, memIdx := Lyt.memBuf, offset := 0 }, .local_set 3,
               .i64_const 2, .local_set 4
             ] []
           ] [],
@@ -2406,31 +2399,30 @@ theorem evalCall_caCheckB {tab : L.Tab} {fnTree : L.NTree} {p : L.Prog} {cfg : D
     -- Guards 1 & 2 pass unconditionally (from `hng1`, `hng2`)
     have hG12 : evalInstrs mod oracle wf 1 [1]
         [ .local_get 0, .i64_const (UInt64.ofNat capWords), .i64_gt_u, .if_ .empty (Driver.emitDeclineRet Lyt) [],
-          .local_get 0, .memory_size Lyt.memBuf, .i64_extend_i32_u, .i64_const 13, .i64_shl, .i64_gt_u,
+          .local_get 0, .memory_size Lyt.memBuf, .i64_const 13, .i64_shl, .i64_gt_u,
           .if_ .empty (Driver.emitDeclineRet Lyt) [] ] [] locs0 st = .normal [] locs0 st := by
       rw [evalInstrs_cons]; simp only [evalInstr, stepInstr, hloc0_0]
       rw [evalInstrs_cons]; simp only [evalInstr, stepInstr]
       rw [evalInstrs_cons]; simp only [evalInstr, stepInstr, hng1, decide_false, boolToI32_false]
       rw [evalInstrs_cons, evalInstr_if_empty_false, evalInstrs_nil]; dsimp only []
       rw [evalInstrs_cons]; simp only [evalInstr, stepInstr, hloc0_0]
-      rw [evalInstrs_cons]; simp only [evalInstr, stepInstr, hBufGet]
-      rw [evalInstrs_cons]; simp only [evalInstr, stepInstr]
+      rw [evalInstrs_cons]; simp only [evalInstr, stepInstr, hBufGet, hBufRel.is64, ↓reduceIte]
       rw [evalInstrs_cons]; simp only [evalInstr, stepInstr]
       rw [evalInstrs_cons]; simp only [evalInstr, stepInstr]
       rw [evalInstrs_cons]; simp only [evalInstr, stepInstr, hng2, decide_false, boolToI32_false]
       rw [evalInstrs_singleton, evalInstr_if_empty_false, evalInstrs_nil]
     have hProlSplit1 : ([ .local_get 0, .i64_const (UInt64.ofNat capWords), .i64_gt_u, .if_ .empty (Driver.emitDeclineRet Lyt) [],
-          .local_get 0, .memory_size Lyt.memBuf, .i64_extend_i32_u, .i64_const 13, .i64_shl, .i64_gt_u,
+          .local_get 0, .memory_size Lyt.memBuf, .i64_const 13, .i64_shl, .i64_gt_u,
           .if_ .empty (Driver.emitDeclineRet Lyt) [],
           .local_get 0, .i64_const (UInt64.ofNat hdrMinWords), .i64_lt_u, .if_ .empty (Driver.emitDeclineRet Lyt) [],
           .local_get 1, .i64_const highBit, .i64_ge_u, .if_ .empty (Driver.emitDeclineRet Lyt) [],
           .local_get 1, .local_set 2, .i64_const 0, .local_set 3, .i64_const 1, .local_set 4,
-          .local_get 2, .i32_const 16, .i64_load { align := 3, memIdx := Lyt.memBuf, offset := 0 }, .i64_ge_u,
+          .local_get 2, .i64_const 16, .i64_load { align := 3, memIdx := Lyt.memBuf, offset := 0 }, .i64_ge_u,
           .if_ .empty [
-            .i32_const 40, .i64_load { align := 3, memIdx := Lyt.memBuf, offset := 0 }, .i64_const 0, .i64_ne,
+            .i64_const 40, .i64_load { align := 3, memIdx := Lyt.memBuf, offset := 0 }, .i64_const 0, .i64_ne,
             .if_ .empty [
-              .local_get 2, .i32_const 16, .i64_load { align := 3, memIdx := Lyt.memBuf, offset := 0 }, .i64_sub, .local_set 2,
-              .i32_const 40, .i64_load { align := 3, memIdx := Lyt.memBuf, offset := 0 }, .local_set 3,
+              .local_get 2, .i64_const 16, .i64_load { align := 3, memIdx := Lyt.memBuf, offset := 0 }, .i64_sub, .local_set 2,
+              .i64_const 40, .i64_load { align := 3, memIdx := Lyt.memBuf, offset := 0 }, .local_set 3,
               .i64_const 2, .local_set 4
             ] []
           ] [],
@@ -2438,17 +2430,17 @@ theorem evalCall_caCheckB {tab : L.Tab} {fnTree : L.NTree} {p : L.Prog} {cfg : D
           .local_get 0, .local_get 3, .i64_sub, .local_tee 5, .i64_const (UInt64.ofNat hdrMinWords), .i64_lt_u,
           .if_ .empty (Driver.emitDeclineRet Lyt) [] ] : List Instr) =
         [ .local_get 0, .i64_const (UInt64.ofNat capWords), .i64_gt_u, .if_ .empty (Driver.emitDeclineRet Lyt) [],
-          .local_get 0, .memory_size Lyt.memBuf, .i64_extend_i32_u, .i64_const 13, .i64_shl, .i64_gt_u,
+          .local_get 0, .memory_size Lyt.memBuf, .i64_const 13, .i64_shl, .i64_gt_u,
           .if_ .empty (Driver.emitDeclineRet Lyt) [] ] ++
         [ .local_get 0, .i64_const (UInt64.ofNat hdrMinWords), .i64_lt_u, .if_ .empty (Driver.emitDeclineRet Lyt) [],
           .local_get 1, .i64_const highBit, .i64_ge_u, .if_ .empty (Driver.emitDeclineRet Lyt) [],
           .local_get 1, .local_set 2, .i64_const 0, .local_set 3, .i64_const 1, .local_set 4,
-          .local_get 2, .i32_const 16, .i64_load { align := 3, memIdx := Lyt.memBuf, offset := 0 }, .i64_ge_u,
+          .local_get 2, .i64_const 16, .i64_load { align := 3, memIdx := Lyt.memBuf, offset := 0 }, .i64_ge_u,
           .if_ .empty [
-            .i32_const 40, .i64_load { align := 3, memIdx := Lyt.memBuf, offset := 0 }, .i64_const 0, .i64_ne,
+            .i64_const 40, .i64_load { align := 3, memIdx := Lyt.memBuf, offset := 0 }, .i64_const 0, .i64_ne,
             .if_ .empty [
-              .local_get 2, .i32_const 16, .i64_load { align := 3, memIdx := Lyt.memBuf, offset := 0 }, .i64_sub, .local_set 2,
-              .i32_const 40, .i64_load { align := 3, memIdx := Lyt.memBuf, offset := 0 }, .local_set 3,
+              .local_get 2, .i64_const 16, .i64_load { align := 3, memIdx := Lyt.memBuf, offset := 0 }, .i64_sub, .local_set 2,
+              .i64_const 40, .i64_load { align := 3, memIdx := Lyt.memBuf, offset := 0 }, .local_set 3,
               .i64_const 2, .local_set 4
             ] []
           ] [],
@@ -2501,12 +2493,12 @@ theorem evalCall_caCheckB {tab : L.Tab} {fnTree : L.NTree} {p : L.Prog} {cfg : D
         have hsub0 : UInt64.ofNat B.size - 0 = UInt64.ofNat B.size := UInt64.sub_zero _
         have hprolRest : evalInstrs mod oracle wf 1 [1]
             [ .local_get 1, .local_set 2, .i64_const 0, .local_set 3, .i64_const 1, .local_set 4,
-              .local_get 2, .i32_const 16, .i64_load { align := 3, memIdx := Lyt.memBuf, offset := 0 }, .i64_ge_u,
+              .local_get 2, .i64_const 16, .i64_load { align := 3, memIdx := Lyt.memBuf, offset := 0 }, .i64_ge_u,
               .if_ .empty [
-                .i32_const 40, .i64_load { align := 3, memIdx := Lyt.memBuf, offset := 0 }, .i64_const 0, .i64_ne,
+                .i64_const 40, .i64_load { align := 3, memIdx := Lyt.memBuf, offset := 0 }, .i64_const 0, .i64_ne,
                 .if_ .empty [
-                  .local_get 2, .i32_const 16, .i64_load { align := 3, memIdx := Lyt.memBuf, offset := 0 }, .i64_sub, .local_set 2,
-                  .i32_const 40, .i64_load { align := 3, memIdx := Lyt.memBuf, offset := 0 }, .local_set 3,
+                  .local_get 2, .i64_const 16, .i64_load { align := 3, memIdx := Lyt.memBuf, offset := 0 }, .i64_sub, .local_set 2,
+                  .i64_const 40, .i64_load { align := 3, memIdx := Lyt.memBuf, offset := 0 }, .local_set 3,
                   .i64_const 2, .local_set 4
                 ] []
               ] [],
@@ -2530,21 +2522,21 @@ theorem evalCall_caCheckB {tab : L.Tab} {fnTree : L.NTree} {p : L.Prog} {cfg : D
           have hsetB : locsA.set 4 (.i64 1) (by simp [locsA]) = locsB := rfl; rw [hsetB]
           rw [evalInstrs_cons]; simp only [evalInstr, stepInstr, hloc2B]
           rw [evalInstrs_cons]; simp only [evalInstr, stepInstr]
-          rw [evalInstrs_cons]; simp only [evalInstr, stepInstr, hBufGet, show (16 : UInt32).toNat + 0 = 16 by decide, hB2rd]
+          rw [evalInstrs_cons]; simp only [evalInstr, stepInstr, hBufGet, memAddrNat, hBufRel.is64, ↓reduceIte, show (16 : UInt64).toNat + 0 = 16 by decide, hB2rd]
           rw [evalInstrs_cons]; simp only [evalInstr, stepInstr]
           have hifPhase : evalInstr mod oracle wf 1 [1]
               (.if_ .empty [
-                .i32_const 40, .i64_load { align := 3, memIdx := Lyt.memBuf, offset := 0 }, .i64_const 0, .i64_ne,
+                .i64_const 40, .i64_load { align := 3, memIdx := Lyt.memBuf, offset := 0 }, .i64_const 0, .i64_ne,
                 .if_ .empty [
-                  .local_get 2, .i32_const 16, .i64_load { align := 3, memIdx := Lyt.memBuf, offset := 0 }, .i64_sub, .local_set 2,
-                  .i32_const 40, .i64_load { align := 3, memIdx := Lyt.memBuf, offset := 0 }, .local_set 3,
+                  .local_get 2, .i64_const 16, .i64_load { align := 3, memIdx := Lyt.memBuf, offset := 0 }, .i64_sub, .local_set 2,
+                  .i64_const 40, .i64_load { align := 3, memIdx := Lyt.memBuf, offset := 0 }, .local_set 3,
                   .i64_const 2, .local_set 4
                 ] []
               ] []) [boolToI32 (decide (B[2]'hB2lt ≤ j))] locsB st = .normal [] locsB st := by
             by_cases hcmp : B[2]'hB2lt ≤ j
             · simp only [hcmp, decide_true, boolToI32_true, evalInstr_if_empty_true]
               rw [evalInstrs_cons]; simp only [evalInstr, stepInstr]
-              rw [evalInstrs_cons]; simp only [evalInstr, stepInstr, hBufGet, show (40 : UInt32).toNat + 0 = 40 by decide, hB5rd]
+              rw [evalInstrs_cons]; simp only [evalInstr, stepInstr, hBufGet, memAddrNat, hBufRel.is64, ↓reduceIte, show (40 : UInt64).toNat + 0 = 40 by decide, hB5rd]
               rw [evalInstrs_cons]; simp only [evalInstr, stepInstr]
               rw [evalInstrs_cons]; simp only [evalInstr, stepInstr, bne_self_eq_false, boolToI32_false]
               rw [evalInstrs_singleton, evalInstr_if_empty_false, evalInstrs_nil]
@@ -2849,11 +2841,12 @@ theorem evalCall_caCheckB {tab : L.Tab} {fnTree : L.NTree} {p : L.Prog} {cfg : D
                 exact hgI64 (Lyt.gVar g.id) (by simp [WasmLayout.gVar]; omega) (by simp [WasmLayout.gVar, WasmLayout.totalGlobals, WasmLayout.gBufPhase, WasmLayout.gSolLen]; omega)
               arr8Rel := fun a ha => by
                 have hp8 := tab.pos8_lt ha
-                refine ⟨0, { pages := 0, max := some capPages, data := #[] }, ?_, by rw [hmO, hmZ]; exact harrMems (Lyt.memByte (tab.pos8 a)) (by simp [WasmLayout.memByte]; omega), ?_⟩
+                refine ⟨0, { pages := 0, max := some capPages, is64 := true, data := #[] }, ?_, by rw [hmO, hmZ]; exact harrMems (Lyt.memByte (tab.pos8 a)) (by simp [WasmLayout.memByte]; omega), ?_⟩
                 · rw [hothO _ (fun x hx => by have ⟨hge, _⟩ := tab.pos64_lt (hcfg.ownedDom x hx); simp [WasmLayout.gLen]; omega)]
                   exact hzeroZ (tab.pos8 a) (by omega)
                 · exact {
                     memWf := ⟨rfl, Nat.zero_le _, fun mx hmx => by cases hmx; exact Nat.zero_le _⟩
+                    is64 := rfl
                     lenLt := by simp [freshWorkerMem, L.Mem.arr8, maxByteLen]
                     lenEq := rfl
                     fit := by simp [freshWorkerMem, L.Mem.arr8]
@@ -2862,11 +2855,11 @@ theorem evalCall_caCheckB {tab : L.Tab} {fnTree : L.NTree} {p : L.Prog} {cfg : D
               arr64Rel := fun s hs => by
                 have ⟨hge, hlt⟩ := tab.pos64_lt hs
                 by_cases hsO : s ∈ cfg.ownedIds
-                · refine ⟨UInt64.ofNat capWords, { pages := 0, max := some capPages, data := #[] },
+                · refine ⟨UInt64.ofNat capWords, { pages := 0, max := some capPages, is64 := true, data := #[] },
                     hownO s hsO, by rw [hmO, hmZ]; exact harrMems _ (by omega), ?_⟩
                   simpa [freshWorkerMem, L.Mem.arr64, List.contains_eq_mem, hsO] using
                     Arr64Rel.initZero capWords (Nat.le_refl _)
-                · refine ⟨0, { pages := 0, max := some capPages, data := #[] }, ?_, by rw [hmO, hmZ]; exact harrMems _ (by omega), ?_⟩
+                · refine ⟨0, { pages := 0, max := some capPages, is64 := true, data := #[] }, ?_, by rw [hmO, hmZ]; exact harrMems _ (by omega), ?_⟩
                   · rw [hothO _ (fun x hx => by
                       have hne : s ≠ x := fun h => hsO (h ▸ hx)
                       have := tab.pos64_ne hs (hcfg.ownedDom x hx) hne
@@ -3089,7 +3082,7 @@ theorem evalCall_caCheckB {tab : L.Tab} {fnTree : L.NTree} {p : L.Prog} {cfg : D
                     have hsz0 : (r'.arr8 a).size = 0 := by
                       have h3 : (UInt64.ofNat (r'.arr8 a).size).toNat = 0 := by
                         rw [← ha8_2.lenEq, h2, ha8_1.lenEq]; simp [mPre, L.Mem.setG, bufMemCfg, L.Mem.arr8]
-                      have := ha8_2.lenLt; have : maxByteLen = 2 ^ 31 := rfl
+                      have := ha8_2.lenLt; have : maxByteLen = 2 ^ 34 := rfl
                       rwa [u64_ofNat_toNat_of_lt (by omega)] at h3
                     exact Array.eq_empty_of_size_eq_zero hsz0
                   · intro s hs hsF hsO

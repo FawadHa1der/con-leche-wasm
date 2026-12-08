@@ -37,7 +37,7 @@ def sec3FromArity (tab : L.Tab) (Lyt : WasmLayout) (cfg : DriverConfig) (checkId
 /-- Compute the Section 11 (Data) header bytes (everything before raw `tab.rom`) using only `tab.romLen`. -/
 def dataHdrFromLen (memRom romLen : Nat) : List UInt8 :=
   let hdr := if memRom == 0 then [0x00] else [0x02] ++ encodeULEB memRom
-  let segHdr := hdr ++ [0x41] ++ encodeSLEB32 0 ++ [0x0B] ++ encodeULEB romLen
+  let segHdr := hdr ++ [0x42] ++ encodeSLEB64 0 ++ [0x0B] ++ encodeULEB romLen
   let payload := encodeULEB 1 ++ segHdr
   [0x0B] ++ encodeULEB (payload.length + romLen) ++ payload
 
@@ -118,13 +118,13 @@ theorem encodeModule_compileCheckerModule_split
     simp only [List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte]
     unfold encodeSection encodeVec encodeDataSeg encodeBytes dataHdrFromLen
     simp only [List.length_singleton, List.flatMap_cons, List.flatMap_nil,
-      List.append_nil, tab.romLen_eq]
+      List.append_nil, tab.romLen_eq, ↓reduceIte]
     have hlen11 : (encodeULEB 1 ++
         ((if Lyt.memRom == 0 then [0x00] else [0x02] ++ encodeULEB Lyt.memRom) ++
-          [0x41] ++ encodeSLEB32 0 ++ [0x0B] ++ (encodeULEB tab.rom.length ++ tab.rom))).length =
+          ([0x42] ++ encodeSLEB64 0 ++ [0x0B]) ++ (encodeULEB tab.rom.length ++ tab.rom))).length =
         (encodeULEB 1 ++
         ((if Lyt.memRom == 0 then [0x00] else [0x02] ++ encodeULEB Lyt.memRom) ++
-          [0x41] ++ encodeSLEB32 0 ++ [0x0B] ++ encodeULEB tab.rom.length)).length + tab.rom.length := by
+          [0x42] ++ encodeSLEB64 0 ++ [0x0B] ++ encodeULEB tab.rom.length)).length + tab.rom.length := by
       simp only [List.length_append]; omega
     rw [hlen11]
     simp only [List.append_assoc]

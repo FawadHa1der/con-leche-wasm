@@ -1,15 +1,26 @@
-// Client-side browser engine for con-agua-wasm (zero dependencies, pure WebAssembly 3.0).
+// Client-side browser engine for con-agua-wasm (zero dependencies, pure Wasm64 / WebAssembly 3.0).
 // Supports single-file (`ca_start`) and `--compare` (`ca_start_c`) verification directly
 // in the browser with built-in gzip decompression (`DecompressionStream`).
 
 const PAGE_SIZE = 65536;
 const ACCEPT = 0x414343455054n;
 
+function growMem(mem, delta) {
+  try {
+    return mem.grow(BigInt(delta));
+  } catch (err) {
+    if (err instanceof TypeError) {
+      return mem.grow(delta);
+    }
+    throw err;
+  }
+}
+
 function loadHostBytes(mem, bytes) {
   const needPages = Math.ceil(bytes.byteLength / PAGE_SIZE);
   const curPages = mem.buffer.byteLength / PAGE_SIZE;
   if (needPages > curPages) {
-    mem.grow(needPages - curPages);
+    growMem(mem, needPages - curPages);
   }
   new Uint8Array(mem.buffer, 0, bytes.byteLength).set(bytes);
 }
@@ -100,7 +111,7 @@ export class ConAguaWasmChecker {
     const wasmBytes = new Uint8Array(wasmBuf);
     const pinsBytes = new Uint8Array(pinsBuf);
     if (!WebAssembly.validate(wasmBytes)) {
-      throw new Error('checker.wasm failed WebAssembly.validate (browser may lack Wasm 3.0 multi-memory)');
+      throw new Error('checker.wasm failed WebAssembly.validate (browser may lack Wasm64 memory64 + multi-memory)');
     }
     const [module, hash] = await Promise.all([
       WebAssembly.compile(wasmBytes),

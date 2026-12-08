@@ -32,6 +32,11 @@ def decodeU32 (bs : List UInt8) : Option (Nat × List UInt8) := do
   let (n, rem) ← decodeULEB bs
   if n < 2 ^ 32 then return (n, rem) else none
 
+/-- Decode a Wasm `u64` (unsigned LEB128 value `< 2^64`). -/
+def decodeU64 (bs : List UInt8) : Option (Nat × List UInt8) := do
+  let (n, rem) ← decodeULEB bs
+  if n < 2 ^ 64 then return (n, rem) else none
+
 /-- Decode a signed LEB128 integer from the prefix of `bs`. -/
 def decodeSLEB : List UInt8 → Option (Int × List UInt8)
   | [] => none
@@ -106,15 +111,15 @@ def decodeBlockType : List UInt8 → Option (BlockType × List UInt8)
   | 0x7E :: rest => some (.val .i64, rest)
   | _ => none
 
-/-- Decode a Wasm 3.0 multi-memory `memarg`. -/
+/-- Decode a Wasm 3.0 `memory64` + `multi-memory` `memarg`. -/
 def decodeMemArg (bs : List UInt8) : Option (MemArg × List UInt8) := do
   let (flags, rem1) ← decodeU32 bs
   if flags < 64 then
-    let (off, rem2) ← decodeU32 rem1
+    let (off, rem2) ← decodeU64 rem1
     return ({ align := flags, memIdx := 0, offset := off }, rem2)
   else if flags < 128 then
     let (midx, rem2) ← decodeU32 rem1
-    let (off, rem3) ← decodeU32 rem2
+    let (off, rem3) ← decodeU64 rem2
     return ({ align := flags - 64, memIdx := midx, offset := off }, rem3)
   else none
 
@@ -228,11 +233,18 @@ def decodeFuncType : List UInt8 → Option (FuncType × List UInt8)
 def decodeLimits : List UInt8 → Option (Limits × List UInt8)
   | 0x00 :: rest => do
     let (mn, r1) ← decodeU32 rest
-    return ({ min := mn, max := none }, r1)
+    return ({ min := mn, max := none, is64 := false }, r1)
   | 0x01 :: rest => do
     let (mn, r1) ← decodeU32 rest
     let (mx, r2) ← decodeU32 r1
-    return ({ min := mn, max := some mx }, r2)
+    return ({ min := mn, max := some mx, is64 := false }, r2)
+  | 0x04 :: rest => do
+    let (mn, r1) ← decodeU64 rest
+    return ({ min := mn, max := none, is64 := true }, r1)
+  | 0x05 :: rest => do
+    let (mn, r1) ← decodeU64 rest
+    let (mx, r2) ← decodeU64 r1
+    return ({ min := mn, max := some mx, is64 := true }, r2)
   | _ => none
 
 def decodeConstInit : List UInt8 → Option (Val × List UInt8)
@@ -289,7 +301,14 @@ def decodeDataSeg : List UInt8 → Option (DataSeg × List UInt8)
     match r1 with
     | 0x0B :: r2 =>
       let (raw, r3) ← decodeBytes r2
-      return ({ memIdx := 0, offset := off, bytes := ByteArray.mk raw.toArray }, r3)
+      return ({ memIdx := 0, offset := off.toUInt64, bytes := ByteArray.mk raw.toArray, is64 := false }, r3)
+    | _ => none
+  | 0x00 :: 0x42 :: rest => do
+    let (off, r1) ← decodeSLEB64 rest
+    match r1 with
+    | 0x0B :: r2 =>
+      let (raw, r3) ← decodeBytes r2
+      return ({ memIdx := 0, offset := off, bytes := ByteArray.mk raw.toArray, is64 := true }, r3)
     | _ => none
   | 0x02 :: rest => do
     let (midx, r1) ← decodeU32 rest
@@ -299,7 +318,14 @@ def decodeDataSeg : List UInt8 → Option (DataSeg × List UInt8)
       match r3 with
       | 0x0B :: r4 =>
         let (raw, r5) ← decodeBytes r4
-        return ({ memIdx := midx, offset := off, bytes := ByteArray.mk raw.toArray }, r5)
+        return ({ memIdx := midx, offset := off.toUInt64, bytes := ByteArray.mk raw.toArray, is64 := false }, r5)
+      | _ => none
+    | 0x42 :: r2 =>
+      let (off, r3) ← decodeSLEB64 r2
+      match r3 with
+      | 0x0B :: r4 =>
+        let (raw, r5) ← decodeBytes r4
+        return ({ memIdx := midx, offset := off, bytes := ByteArray.mk raw.toArray, is64 := true }, r5)
       | _ => none
     | _ => none
   | _ => none

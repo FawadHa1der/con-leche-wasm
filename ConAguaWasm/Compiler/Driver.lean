@@ -72,7 +72,7 @@ def emitCheckStatusRet (Lyt : WasmLayout) : List Instr := [
 def emitCheckHostByteBuf (Lyt : WasmLayout) (memIdx lenLoc : Nat) : List Instr := [
   .local_get lenLoc, .i64_const (UInt64.ofNat maxByteLen), .i64_gt_u,
   .if_ .empty (emitDeclineRet Lyt) [],
-  .local_get lenLoc, .memory_size memIdx, .i64_extend_i32_u, .i64_const 16, .i64_shl, .i64_gt_u,
+  .local_get lenLoc, .memory_size memIdx, .i64_const 16, .i64_shl, .i64_gt_u,
   .if_ .empty (emitDeclineRet Lyt) []
 ]
 
@@ -110,20 +110,20 @@ def mkFnCopyInFromSol (tab : L.Tab) (Lyt : WasmLayout) (cfg : DriverConfig) : Fu
   let inPos := tab.pos8 cfg.inArr
   let inMem := Lyt.memByte inPos
   { typeIdx := Lyt.tyVoid 1
-    locals := [(1, .i64), (2, .i32)]
+    locals := [(3, .i64)]
     -- local 0 = sol_len : i64
     -- local 1 = k : i64
-    -- local 2 = needPages : i32, local 3 = curPages : i32
+    -- local 2 = needPages : i64, local 3 = curPages : i64
     body := [
       -- needPages = (sol_len + 65535) >>> 16
-      .local_get 0, .i64_const 65535, .i64_add, .i64_const 16, .i64_shr_u, .i32_wrap_i64,
+      .local_get 0, .i64_const 65535, .i64_add, .i64_const 16, .i64_shr_u,
       .local_set 2,
       .memory_size inMem, .local_tee 3,
-      .local_get 2, .i32_lt_u,
+      .local_get 2, .i64_lt_u,
       .if_ .empty [
-        .local_get 2, .local_get 3, .i32_sub,
+        .local_get 2, .local_get 3, .i64_sub,
         .memory_grow inMem,
-        .i32_const 0xFFFFFFFF, .i32_eq,
+        .i64_const 0xFFFFFFFFFFFFFFFF, .i64_eq,
         .if_ .empty [.unreachable] []
       ] [],
       .local_get 0, .global_set (Lyt.gLen inPos),
@@ -131,8 +131,8 @@ def mkFnCopyInFromSol (tab : L.Tab) (Lyt : WasmLayout) (cfg : DriverConfig) : Fu
       .block .empty [
         .loop .empty [
           .local_get 1, .local_get 0, .i64_ge_u, .br_if 1,
-          .local_get 1, .i32_wrap_i64,
-          .local_get 1, .i32_wrap_i64,
+          .local_get 1,
+          .local_get 1,
           .i32_load8_u { align := 0, memIdx := Lyt.memSol, offset := 0 },
           .i32_store8 { align := 0, memIdx := inMem, offset := 0 },
           .local_get 1, .i64_const 1, .i64_add, .local_set 1,
@@ -283,12 +283,12 @@ def emitLoadOneFrozen (tab : L.Tab) (Lyt : WasmLayout) (i : Nat) (a : L.TieredAr
   let pos := tab.pos64 a
   [ -- off = memBuf[baseOff + 8 + 2*i]
     .local_get baseOffLoc, .i64_const (UInt64.ofNat (8 + 2 * i)), .i64_add,
-    .i64_const 3, .i64_shl, .i32_wrap_i64,
+    .i64_const 3, .i64_shl,
     .i64_load { align := 3, memIdx := Lyt.memBuf, offset := 0 },
     .local_set offLoc,
     -- len = memBuf[baseOff + 9 + 2*i]
     .local_get baseOffLoc, .i64_const (UInt64.ofNat (9 + 2 * i)), .i64_add,
-    .i64_const 3, .i64_shl, .i32_wrap_i64,
+    .i64_const 3, .i64_shl,
     .i64_load { align := 3, memIdx := Lyt.memBuf, offset := 0 },
     .local_set lenLoc,
     -- bounds checks: off ≤ subLen ∧ len ≤ subLen - off ∧ len ≤ capWords
@@ -306,7 +306,7 @@ def emitLoadOneFrozen (tab : L.Tab) (Lyt : WasmLayout) (i : Nat) (a : L.TieredAr
         .local_get kLoc, .local_get lenLoc, .i64_ge_u, .br_if 1,
         .local_get kLoc,
         .local_get baseOffLoc, .local_get offLoc, .i64_add, .local_get kLoc, .i64_add,
-        .i64_const 3, .i64_shl, .i32_wrap_i64,
+        .i64_const 3, .i64_shl,
         .i64_load { align := 3, memIdx := Lyt.memBuf, offset := 0 },
         .call (Lyt.fnSt64 wIdx),
         .local_get kLoc, .i64_const 1, .i64_add, .local_set kLoc,
@@ -326,7 +326,7 @@ def mkFnCaCheckB (tab : L.Tab) (Lyt : WasmLayout) (cfg : DriverConfig) (checkIdx
       -- Check buf_words ≤ capWords, buf_words ≤ memBuf.pages * 8192, buf_words ≥ hdrMinWords, job_idx < 2^63
       .local_get 0, .i64_const (UInt64.ofNat capWords), .i64_gt_u,
       .if_ .empty (emitDeclineRet Lyt) [],
-      .local_get 0, .memory_size Lyt.memBuf, .i64_extend_i32_u, .i64_const 13, .i64_shl, .i64_gt_u,
+      .local_get 0, .memory_size Lyt.memBuf, .i64_const 13, .i64_shl, .i64_gt_u,
       .if_ .empty (emitDeclineRet Lyt) [],
       .local_get 0, .i64_const (UInt64.ofNat hdrMinWords), .i64_lt_u,
       .if_ .empty (emitDeclineRet Lyt) [],
@@ -338,16 +338,16 @@ def mkFnCaCheckB (tab : L.Tab) (Lyt : WasmLayout) (cfg : DriverConfig) (checkIdx
       .i64_const 1, .local_set 4,
       -- if j ≥ buf[2] && buf[5] ≠ 0: switch to phase 2
       .local_get 2,
-      .i32_const 16, .i64_load { align := 3, memIdx := Lyt.memBuf, offset := 0 },
+      .i64_const 16, .i64_load { align := 3, memIdx := Lyt.memBuf, offset := 0 },
       .i64_ge_u,
       .if_ .empty [
-        .i32_const 40, .i64_load { align := 3, memIdx := Lyt.memBuf, offset := 0 },
+        .i64_const 40, .i64_load { align := 3, memIdx := Lyt.memBuf, offset := 0 },
         .i64_const 0, .i64_ne,
         .if_ .empty [
           .local_get 2,
-          .i32_const 16, .i64_load { align := 3, memIdx := Lyt.memBuf, offset := 0 },
+          .i64_const 16, .i64_load { align := 3, memIdx := Lyt.memBuf, offset := 0 },
           .i64_sub, .local_set 2,
-          .i32_const 40, .i64_load { align := 3, memIdx := Lyt.memBuf, offset := 0 },
+          .i64_const 40, .i64_load { align := 3, memIdx := Lyt.memBuf, offset := 0 },
           .local_set 3,
           .i64_const 2, .local_set 4
         ] []
@@ -412,10 +412,11 @@ def checkerExports (tab : L.Tab) (Lyt : WasmLayout) (cfg : DriverConfig) : List 
   { name := "errcode", desc := .glob Lyt.gErrcode }
 ]
 
-/-- Active data segment loading `tab.rom` into `memRom` at offset 0 (omitted if `tab.rom` is empty). -/
+/-- Active `memory64` data segment loading `tab.rom` into `memRom` at `i64` offset 0
+    (omitted if `tab.rom` is empty). -/
 def romDataSegs (tab : L.Tab) (Lyt : WasmLayout) : List DataSeg :=
   if tab.rom.isEmpty then []
-  else [{ memIdx := Lyt.memRom, offset := 0, bytes := ByteArray.mk tab.rom.toArray }]
+  else [{ memIdx := Lyt.memRom, offset := 0, bytes := ByteArray.mk tab.rom.toArray, is64 := true }]
 
 end Driver
 

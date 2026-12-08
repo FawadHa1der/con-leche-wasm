@@ -164,9 +164,11 @@ def encodeFuncType (ft : FuncType) : List UInt8 :=
   [0x60] ++ encodeVec encodeValType ft.params ++ encodeVec encodeValType ft.results
 
 def encodeLimits (lim : Limits) : List UInt8 :=
-  match lim.max with
-  | none => [0x00] ++ encodeULEB lim.min
-  | some mx => [0x01] ++ encodeULEB lim.min ++ encodeULEB mx
+  match lim.is64, lim.max with
+  | false, none    => [0x00] ++ encodeULEB lim.min
+  | false, some mx => [0x01] ++ encodeULEB lim.min ++ encodeULEB mx
+  | true,  none    => [0x04] ++ encodeULEB lim.min
+  | true,  some mx => [0x05] ++ encodeULEB lim.min ++ encodeULEB mx
 
 def encodeConstInit : Val → List UInt8
   | .i32 v => [0x41] ++ encodeSLEB32 v ++ [0x0B]
@@ -191,12 +193,16 @@ def encodeCode (f : Func) : List UInt8 :=
   let body := encodeVec encodeLocalDecl f.locals ++ encodeInstrs f.body ++ [0x0B]
   encodeULEB body.length ++ body
 
-/-- Encode an active data segment (mode 0 for `memIdx = 0`, mode 2 for `memIdx > 0`). -/
+/-- Encode an active data segment (mode 0 for `memIdx = 0`, mode 2 for `memIdx > 0`;
+    `i64.const` offset when `is64 = true`, `i32.const` when `is64 = false`). -/
 def encodeDataSeg (seg : DataSeg) : List UInt8 :=
   let hdr :=
     if seg.memIdx == 0 then [0x00]
     else [0x02] ++ encodeULEB seg.memIdx
-  hdr ++ [0x41] ++ encodeSLEB32 seg.offset ++ [0x0B] ++ encodeBytes seg.bytes.data.toList
+  let offExpr :=
+    if seg.is64 then [0x42] ++ encodeSLEB64 seg.offset ++ [0x0B]
+    else [0x41] ++ encodeSLEB32 seg.offset.toUInt32 ++ [0x0B]
+  hdr ++ offExpr ++ encodeBytes seg.bytes.data.toList
 
 /-- Wrap a non-empty section payload with its section ID and byte length;
     empty lists omit the section (canonical Wasm binary format). -/

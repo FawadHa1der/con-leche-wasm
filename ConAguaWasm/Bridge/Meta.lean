@@ -417,8 +417,8 @@ def parseWasmSlices (bs : ByteArray) (nHelpers nUser : Nat) :
     d2 := d2'
   else if mode != 0x00 then
     throw s!"unexpected data segment mode {mode}"
-  -- Expect `0x41 0x00 0x0B` (`i32.const 0; end`)
-  if d2 + 3 > bs.size || bs[d2]! != 0x41 || bs[d2 + 1]! != 0x00 || bs[d2 + 2]! != 0x0B then
+  -- Expect `0x42 0x00 0x0B` (`i64.const 0; end`) for Wasm64 `memory64` data segment
+  if d2 + 3 > bs.size || bs[d2]! != 0x42 || bs[d2 + 1]! != 0x00 || bs[d2 + 2]! != 0x0B then
     throw s!"unexpected data offset expr at {d2}"
   let (romLen, romStart) ← readULEBAt bs (d2 + 3)
   if romStart + romLen != bs.size then

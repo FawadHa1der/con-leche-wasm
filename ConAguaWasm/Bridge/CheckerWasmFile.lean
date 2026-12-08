@@ -3,7 +3,7 @@ import ConAguaWasm.Bridge.Meta
 /-!
 # Committed `checker.wasm` Binary Literal (`ConAguaWasm.Bridge.CheckerWasmFile`)
 
-Embeds the committed `checker.wasm` binary (1,075,945 bytes) directly into Lean's kernel
+Embeds the committed Wasm64 `checker.wasm` binary (1,073,073 bytes) directly into Lean's kernel
 as `checkerWasmBytes : ByteArray` (`checkerWasmList : List UInt8`), sliced along Wasm
 section and code-entry boundaries into `checkerWasm.hdr`, `checkerWasm.helpers`,
 `checkerWasm.part0` .. `checkerWasm.part17`, `checkerWasm.drivers`, `checkerWasm.dataHdr`,

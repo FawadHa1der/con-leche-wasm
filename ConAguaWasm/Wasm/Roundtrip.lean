@@ -51,6 +51,11 @@ theorem decodeU32_encodeULEB {n : Nat} (hn : n < 2 ^ 32) (rest : List UInt8) :
   have hlt : n < 128 ^ 11 := Nat.lt_trans hn (by decide)
   simp [decodeU32, encodeULEB, decodeULEB_encodeULEBAux 10 n hlt, hn]
 
+theorem decodeU64_encodeULEB {n : Nat} (hn : n < 2 ^ 64) (rest : List UInt8) :
+    decodeU64 (encodeULEB n ++ rest) = some (n, rest) := by
+  have hlt : n < 128 ^ 11 := Nat.lt_trans hn (by decide)
+  simp [decodeU64, encodeULEB, decodeULEB_encodeULEBAux 10 n hlt, hn]
+
 private theorem sleb_leaf_val {s : Int} (hr : -64 ≤ s ∧ s < 64) :
     (if (s % 128).toNat < 64 then ((s % 128).toNat : Int) else ((s % 128).toNat : Int) - 128) = s := by
   by_cases hs0 : 0 ≤ s
@@ -210,7 +215,7 @@ theorem decodeBlockType_encodeBlockType (bt : BlockType) (rest : List UInt8) :
 /-! ## Binary well-formedness predicates -/
 
 def MemArg.BinWf (m : MemArg) : Prop :=
-  m.align < 64 ∧ m.memIdx < 2 ^ 32 ∧ m.offset < 2 ^ 32
+  m.align < 64 ∧ m.memIdx < 2 ^ 32 ∧ m.offset < 2 ^ 64
 
 theorem decodeMemArg_encodeMemArg {m : MemArg} (hm : m.BinWf) (rest : List UInt8) :
     decodeMemArg (encodeMemArg m ++ rest) = some (m, rest) := by
@@ -223,7 +228,7 @@ theorem decodeMemArg_encodeMemArg {m : MemArg} (hm : m.BinWf) (rest : List UInt8
     simp only [beq_self_eq_true, ↓reduceIte, List.append_assoc]
     rw [decodeU32_encodeULEB (by omega)]
     simp only [bind, Option.bind, ha, ↓reduceIte]
-    rw [decodeU32_encodeULEB hoff]
+    rw [decodeU64_encodeULEB hoff]
     rfl
   · have hne : (mi == 0) = false := beq_false_of_ne h0
     simp only [hne, Bool.false_eq_true, ↓reduceIte, List.append_assoc]
@@ -233,7 +238,7 @@ theorem decodeMemArg_encodeMemArg {m : MemArg} (hm : m.BinWf) (rest : List UInt8
     simp only [bind, Option.bind, hnotlt, ↓reduceIte, hlt128]
     rw [decodeU32_encodeULEB hmi]
     dsimp only []
-    rw [decodeU32_encodeULEB hoff]
+    rw [decodeU64_encodeULEB hoff]
     dsimp only [pure]
     rw [show al + 64 - 64 = al by omega]
 
@@ -417,7 +422,8 @@ def FuncType.BinWf (ft : FuncType) : Prop :=
   ft.params.length < 2 ^ 32 ∧ ft.results.length < 2 ^ 32
 
 def Limits.BinWf (lim : Limits) : Prop :=
-  lim.min < 2 ^ 32 ∧ ∀ mx, lim.max = some mx → mx < 2 ^ 32
+  let bound := if lim.is64 then 2 ^ 64 else 2 ^ 32
+  lim.min < bound ∧ ∀ mx, lim.max = some mx → mx < bound
 
 def ExportDesc.BinWf : ExportDesc → Prop
   | .func i => i < 2 ^ 32
@@ -435,7 +441,8 @@ def Func.BinWf (f : Func) : Prop :=
   (encodeVec encodeLocalDecl f.locals ++ encodeInstrs f.body ++ [0x0B]).length < 2 ^ 32
 
 def DataSeg.BinWf (d : DataSeg) : Prop :=
-  d.memIdx < 2 ^ 32 ∧ d.bytes.data.toList.length < 2 ^ 32
+  d.memIdx < 2 ^ 32 ∧ d.bytes.data.toList.length < 2 ^ 32 ∧
+  (d.is64 = true ∨ d.offset.toNat < 2 ^ 32)
 
 structure Module.BinWf (m : Module) : Prop where
   typesLen : m.types.length < 2 ^ 32
@@ -469,16 +476,32 @@ theorem decodeFuncType_encodeFuncType {ft : FuncType} (h : ft.BinWf) (rest : Lis
 
 theorem decodeLimits_encodeLimits {lim : Limits} (h : lim.BinWf) (rest : List UInt8) :
     decodeLimits (encodeLimits lim ++ rest) = some (lim, rest) := by
-  rcases lim with ⟨mn, mx⟩
-  cases mx with
-  | none =>
-    simp only [decodeLimits, encodeLimits, List.cons_append, List.nil_append]
-    rw [decodeU32_encodeULEB h.1]; rfl
-  | some m =>
-    simp only [decodeLimits, encodeLimits, List.cons_append, List.nil_append, List.append_assoc]
-    rw [decodeU32_encodeULEB h.1]
-    simp only [bind, Option.bind]
-    rw [decodeU32_encodeULEB (h.2 m rfl)]; rfl
+  rcases lim with ⟨mn, mx, is64⟩
+  cases is64 with
+  | false =>
+    obtain ⟨hmn, hmx⟩ := h
+    dsimp only at hmn hmx
+    cases mx with
+    | none =>
+      simp only [decodeLimits, encodeLimits, List.cons_append, List.nil_append]
+      rw [decodeU32_encodeULEB hmn]; rfl
+    | some m =>
+      simp only [decodeLimits, encodeLimits, List.cons_append, List.nil_append, List.append_assoc]
+      rw [decodeU32_encodeULEB hmn]
+      simp only [bind, Option.bind]
+      rw [decodeU32_encodeULEB (hmx m rfl)]; rfl
+  | true =>
+    obtain ⟨hmn, hmx⟩ := h
+    dsimp only at hmn hmx
+    cases mx with
+    | none =>
+      simp only [decodeLimits, encodeLimits, List.cons_append, List.nil_append]
+      rw [decodeU64_encodeULEB hmn]; rfl
+    | some m =>
+      simp only [decodeLimits, encodeLimits, List.cons_append, List.nil_append, List.append_assoc]
+      rw [decodeU64_encodeULEB hmn]
+      simp only [bind, Option.bind]
+      rw [decodeU64_encodeULEB (hmx m rfl)]; rfl
 
 theorem decodeConstInit_encodeConstInit (v : Val) (rest : List UInt8) :
     decodeConstInit (encodeConstInit v ++ rest) = some (v, rest) := by
@@ -541,27 +564,57 @@ theorem decodeCodeBody_encodeCode {f : Func} (h : f.BinWf) (rest : List UInt8) :
   rw [decodeInstrsUntil_encodeInstrs _ f.body false 0x0B [] hwb hfuel (Or.inl rfl)]
   rfl
 
+private theorem u64_toUInt32_toUInt64 {v : UInt64} (hv : v.toNat < 2 ^ 32) :
+    v.toUInt32.toUInt64 = v := by
+  apply UInt64.toNat_inj.mp
+  rw [UInt32.toNat_toUInt64, UInt64.toNat_toUInt32]
+  exact Nat.mod_eq_of_lt hv
+
 theorem decodeDataSeg_encodeDataSeg {d : DataSeg} (h : d.BinWf) (rest : List UInt8) :
     decodeDataSeg (encodeDataSeg d ++ rest) = some (d, rest) := by
-  rcases d with ⟨midx, off, ⟨raw⟩⟩
-  obtain ⟨hmi, hblen⟩ := h
-  dsimp only at hmi hblen
-  simp only [decodeDataSeg, encodeDataSeg, List.append_assoc]
-  by_cases h0 : midx = 0
-  · subst h0
-    simp only [beq_self_eq_true, ↓reduceIte, List.cons_append, List.nil_append]
-    rw [decodeSLEB32_encodeSLEB32]
-    simp only [bind, Option.bind]
-    rw [decodeBytes_encodeBytes _ hblen]
-    simp only [Array.toArray_toList, pure]
-  · have hne : (midx == 0) = false := beq_false_of_ne h0
-    simp only [hne, Bool.false_eq_true, ↓reduceIte, List.cons_append, List.nil_append]
-    rw [decodeU32_encodeULEB hmi]
-    simp only [bind, Option.bind]
-    rw [decodeSLEB32_encodeSLEB32]
-    simp only []
-    rw [decodeBytes_encodeBytes _ hblen]
-    simp only [Array.toArray_toList, pure]
+  rcases d with ⟨midx, off, ⟨raw⟩, is64⟩
+  obtain ⟨hmi, hblen, hoff⟩ := h
+  dsimp only at hmi hblen hoff
+  cases is64 with
+  | false =>
+    have hoff32 : off.toNat < 2 ^ 32 := by
+      rcases hoff with hfalse | hlt
+      · cases hfalse
+      · exact hlt
+    have hrt : off.toUInt32.toUInt64 = off := u64_toUInt32_toUInt64 hoff32
+    simp only [decodeDataSeg, encodeDataSeg, Bool.false_eq_true, ↓reduceIte, List.append_assoc]
+    by_cases h0 : midx = 0
+    · subst h0
+      simp only [beq_self_eq_true, ↓reduceIte, List.cons_append, List.nil_append]
+      rw [decodeSLEB32_encodeSLEB32]
+      simp only [bind, Option.bind]
+      rw [decodeBytes_encodeBytes _ hblen]
+      simp only [Array.toArray_toList, hrt, pure]
+    · have hne : (midx == 0) = false := beq_false_of_ne h0
+      simp only [hne, Bool.false_eq_true, ↓reduceIte, List.cons_append, List.nil_append]
+      rw [decodeU32_encodeULEB hmi]
+      simp only [bind, Option.bind]
+      rw [decodeSLEB32_encodeSLEB32]
+      simp only []
+      rw [decodeBytes_encodeBytes _ hblen]
+      simp only [Array.toArray_toList, hrt, pure]
+  | true =>
+    simp only [decodeDataSeg, encodeDataSeg, ↓reduceIte, List.append_assoc]
+    by_cases h0 : midx = 0
+    · subst h0
+      simp only [beq_self_eq_true, ↓reduceIte, List.cons_append, List.nil_append]
+      rw [decodeSLEB64_encodeSLEB64]
+      simp only [bind, Option.bind]
+      rw [decodeBytes_encodeBytes _ hblen]
+      simp only [Array.toArray_toList, pure]
+    · have hne : (midx == 0) = false := beq_false_of_ne h0
+      simp only [hne, Bool.false_eq_true, ↓reduceIte, List.cons_append, List.nil_append]
+      rw [decodeU32_encodeULEB hmi]
+      simp only [bind, Option.bind]
+      rw [decodeSLEB64_encodeSLEB64]
+      simp only []
+      rw [decodeBytes_encodeBytes _ hblen]
+      simp only [Array.toArray_toList, pure]
 
 theorem decodeOptSection_encodeOptSection {α : Type}
     (secId : UInt8) (xs : List α)

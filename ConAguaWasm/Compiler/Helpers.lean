@@ -57,7 +57,7 @@ def mkFnLdRom : Func where
   body := [
     .local_get 0, .i64_const (UInt64.ofNat Lyt.romLen), .i64_ge_u,
     .if_ .empty [.unreachable] [],
-    .local_get 0, .i32_wrap_i64,
+    .local_get 0,
     .i64_load8_u { align := 0, memIdx := Lyt.memRom, offset := 0 }
   ]
 
@@ -71,7 +71,7 @@ def mkFnLdRom8x8 : Func where
     else
       [ .local_get 0, .i64_const (UInt64.ofNat (Lyt.romLen - 8)), .i64_gt_u,
         .if_ .empty [.unreachable] [],
-        .local_get 0, .i32_wrap_i64,
+        .local_get 0,
         .i64_load { align := 0, memIdx := Lyt.memRom, offset := 0 } ]
 
 /-- Helper 3: bounds-checked ROM slice byte load `(off, len, idx) -> u64`. -/
@@ -105,7 +105,7 @@ def mkFnLd8 (p : Nat) : Func where
   body := [
     .local_get 0, .global_get (Lyt.gLen p), .i64_ge_u,
     .if_ .empty [.unreachable] [],
-    .local_get 0, .i32_wrap_i64,
+    .local_get 0,
     .i64_load8_u { align := 0, memIdx := Lyt.memByte p, offset := 0 }
   ]
 
@@ -116,7 +116,7 @@ def mkFnSt8 (p : Nat) : Func where
   body := [
     .local_get 0, .global_get (Lyt.gLen p), .i64_ge_u,
     .if_ .empty [.unreachable] [],
-    .local_get 0, .i32_wrap_i64,
+    .local_get 0,
     .local_get 1,
     .i64_store8 { align := 0, memIdx := Lyt.memByte p, offset := 0 }
   ]
@@ -130,38 +130,38 @@ def mkFnLd8x8 (p : Nat) : Func where
     .if_ .empty [.unreachable] [],
     .local_get 0, .global_get (Lyt.gLen p), .i64_const 8, .i64_sub, .i64_gt_u,
     .if_ .empty [.unreachable] [],
-    .local_get 0, .i32_wrap_i64,
+    .local_get 0,
     .i64_load { align := 0, memIdx := Lyt.memByte p, offset := 0 }
   ]
 
-/-- Emit amortized on-demand `memory.grow` for linear memory `memIdx` so that word
-    index in `wordIdxLoc : i64` (`< capWords`) is in bounds.
-    Precondition: `curLoc : i32` holds `memory.size memIdx` and `curLoc * 8192 ≤ wordIdxLoc`.
-    Uses `needLoc : i32` and `wantLoc : i32` as scratch locals.
+/-- Emit amortized on-demand `memory.grow` for `memory64` linear memory `memIdx` so that
+    word index in `wordIdxLoc : i64` (`< capWords`) is in bounds.
+    Precondition: `curLoc : i64` holds `memory.size memIdx` and `curLoc * 8192 ≤ wordIdxLoc`.
+    Uses `needLoc : i64` and `wantLoc : i64` as scratch locals.
     Traps via `unreachable` if even the minimal growth fails (host OOM). -/
 def emitGrowToWord (memIdx wordIdxLoc curLoc needLoc wantLoc : Nat) : List Instr := [
-  -- needLoc = (wordIdx >> 13) + 1  (<= capPages = 32768)
-  .local_get wordIdxLoc, .i64_const 13, .i64_shr_u, .i32_wrap_i64,
-  .i32_const 1, .i32_add, .local_set needLoc,
+  -- needLoc = (wordIdx >> 13) + 1  (<= capPages = 262144)
+  .local_get wordIdxLoc, .i64_const 13, .i64_shr_u,
+  .i64_const 1, .i64_add, .local_set needLoc,
   -- amortized target: wantLoc = cur + min(cur, 256)
   .local_get curLoc,
-  .local_get curLoc, .i32_const 256, .i32_lt_u,
-  .if_ (.val .i32) [.local_get curLoc] [.i32_const 256],
-  .i32_add, .local_set wantLoc,
+  .local_get curLoc, .i64_const 256, .i64_lt_u,
+  .if_ (.val .i64) [.local_get curLoc] [.i64_const 256],
+  .i64_add, .local_set wantLoc,
   -- clamp wantLoc <= capPages
-  .local_get wantLoc, .i32_const (UInt32.ofNat capPages), .i32_gt_u,
-  .if_ .empty [.i32_const (UInt32.ofNat capPages), .local_set wantLoc] [],
+  .local_get wantLoc, .i64_const (UInt64.ofNat capPages), .i64_gt_u,
+  .if_ .empty [.i64_const (UInt64.ofNat capPages), .local_set wantLoc] [],
   -- ensure wantLoc >= needLoc
-  .local_get wantLoc, .local_get needLoc, .i32_lt_u,
+  .local_get wantLoc, .local_get needLoc, .i64_lt_u,
   .if_ .empty [.local_get needLoc, .local_set wantLoc] [],
-  -- try amortized grow first; on -1 fall back to minimal grow; on -1 trap
-  .local_get wantLoc, .local_get curLoc, .i32_sub,
+  -- try amortized grow first; on -1i64 fall back to minimal grow; on -1i64 trap
+  .local_get wantLoc, .local_get curLoc, .i64_sub,
   .memory_grow memIdx,
-  .i32_const 0xFFFFFFFF, .i32_eq,
+  .i64_const 0xFFFFFFFFFFFFFFFF, .i64_eq,
   .if_ .empty [
-    .local_get needLoc, .local_get curLoc, .i32_sub,
+    .local_get needLoc, .local_get curLoc, .i64_sub,
     .memory_grow memIdx,
-    .i32_const 0xFFFFFFFF, .i32_eq,
+    .i64_const 0xFFFFFFFFFFFFFFFF, .i64_eq,
     .if_ .empty [.unreachable] []
   ] []
 ]
@@ -175,9 +175,9 @@ def mkFnLd64 (j : Nat) : Func :=
     body := [
       .local_get 0, .global_get (Lyt.gLen m), .i64_ge_u,
       .if_ .empty [.unreachable] [],
-      .local_get 0, .memory_size m, .i64_extend_i32_u, .i64_const 13, .i64_shl, .i64_ge_u,
+      .local_get 0, .memory_size m, .i64_const 13, .i64_shl, .i64_ge_u,
       .if_ .empty [.i64_const 0, .ret] [],
-      .local_get 0, .i64_const 3, .i64_shl, .i32_wrap_i64,
+      .local_get 0, .i64_const 3, .i64_shl,
       .i64_load { align := 3, memIdx := m, offset := 0 }
     ] }
 
@@ -192,17 +192,17 @@ def frozenGuard (j : Nat) : List Instr :=
 def mkFnSt64 (j : Nat) : Func :=
   let m := Lyt.memWord j
   { typeIdx := Lyt.tyVoid 2
-    locals := [(3, .i32)]
+    locals := [(3, .i64)]
     body := Lyt.frozenGuard j ++ [
       .local_get 0, .global_get (Lyt.gLen m), .i64_ge_u,
       .if_ .empty [.unreachable] [],
-      .memory_size m, .local_tee 2, .i64_extend_i32_u, .i64_const 13, .i64_shl,
+      .memory_size m, .local_tee 2, .i64_const 13, .i64_shl,
       .local_get 0, .i64_le_u,
       .if_ .empty (
         [.local_get 1, .i64_eqz, .if_ .empty [.ret] []] ++
         emitGrowToWord m 0 2 3 4
       ) [],
-      .local_get 0, .i64_const 3, .i64_shl, .i32_wrap_i64,
+      .local_get 0, .i64_const 3, .i64_shl,
       .local_get 1,
       .i64_store { align := 3, memIdx := m, offset := 0 }
     ] }
@@ -217,9 +217,9 @@ def mkFnLd32 (j : Nat) : Func :=
       .local_get 0, .i64_const 1, .i64_shr_u, .local_tee 1,
       .global_get (Lyt.gLen m), .i64_ge_u,
       .if_ .empty [.unreachable] [],
-      .local_get 1, .memory_size m, .i64_extend_i32_u, .i64_const 13, .i64_shl, .i64_ge_u,
+      .local_get 1, .memory_size m, .i64_const 13, .i64_shl, .i64_ge_u,
       .if_ .empty [.i64_const 0, .ret] [],
-      .local_get 0, .i64_const 2, .i64_shl, .i32_wrap_i64,
+      .local_get 0, .i64_const 2, .i64_shl,
       .i64_load32_u { align := 2, memIdx := m, offset := 0 }
     ] }
 
@@ -227,19 +227,19 @@ def mkFnLd32 (j : Nat) : Func :=
 def mkFnSt32 (j : Nat) : Func :=
   let m := Lyt.memWord j
   { typeIdx := Lyt.tyVoid 2
-    locals := [(1, .i64), (3, .i32)]
+    locals := [(4, .i64)]
     body := Lyt.frozenGuard j ++ [
       -- local 2 = word index = idx >> 1
       .local_get 0, .i64_const 1, .i64_shr_u, .local_tee 2,
       .global_get (Lyt.gLen m), .i64_ge_u,
       .if_ .empty [.unreachable] [],
-      .memory_size m, .local_tee 3, .i64_extend_i32_u, .i64_const 13, .i64_shl,
+      .memory_size m, .local_tee 3, .i64_const 13, .i64_shl,
       .local_get 2, .i64_le_u,
       .if_ .empty (
         [.local_get 1, .i64_const 0xFFFFFFFF, .i64_and, .i64_eqz, .if_ .empty [.ret] []] ++
         emitGrowToWord m 2 3 4 5
       ) [],
-      .local_get 0, .i64_const 2, .i64_shl, .i32_wrap_i64,
+      .local_get 0, .i64_const 2, .i64_shl,
       .local_get 1,
       .i64_store32 { align := 2, memIdx := m, offset := 0 }
     ] }
@@ -252,10 +252,10 @@ def mkFnLd32h (j : Nat) : Func :=
     body := [
       .local_get 0, .global_get (Lyt.gLen m), .i64_ge_u,
       .if_ .empty [.unreachable] [],
-      .local_get 0, .memory_size m, .i64_extend_i32_u, .i64_const 13, .i64_shl, .i64_ge_u,
+      .local_get 0, .memory_size m, .i64_const 13, .i64_shl, .i64_ge_u,
       .if_ .empty [.i64_const 0, .ret] [],
-      .local_get 0, .i64_const 3, .i64_shl, .i32_wrap_i64,
-      .local_get 1, .i32_const 2, .i32_shl, .i32_add,
+      .local_get 0, .i64_const 3, .i64_shl,
+      .local_get 1, .i64_extend_i32_u, .i64_const 2, .i64_shl, .i64_add,
       .i64_load32_u { align := 2, memIdx := m, offset := 0 }
     ] }
 

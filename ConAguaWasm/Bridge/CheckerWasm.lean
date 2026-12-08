@@ -61,7 +61,7 @@ theorem checkerWasmList_eq : checkerWasmList = Wasm.encodeModule checkerModule :
         checkerWasm.part8, checkerWasm.part9, checkerWasm.part10, checkerWasm.part11,
         checkerWasm.part12, checkerWasm.part13, checkerWasm.part14, checkerWasm.part15,
         checkerWasm.part16, checkerWasm.part17].flatten).length +
-      checkerWasm.drivers.length = 1041291 := by
+      checkerWasm.drivers.length = 1038419 := by
     rw [checkerWasm.helpers_len, checkerUserBytes_len, checkerWasm.drivers_len]
     decide +kernel
   have henc := encodeModule_compileCheckerModule_split
@@ -76,7 +76,7 @@ theorem checkerWasmList_eq : checkerWasmList = Wasm.encodeModule checkerModule :
 theorem checkerWasmBytes_eq : checkerWasmBytes = Wasm.encodeModuleBytes checkerModule := by
   simp only [checkerWasmBytes, Wasm.encodeModuleBytes, checkerWasmList_eq]
 
-theorem checkerWasmList_len : checkerWasmList.length = 1075945 := by
+theorem checkerWasmList_len : checkerWasmList.length = 1073073 := by
   simp only [checkerWasmList, List.flatten_cons, List.flatten_nil, List.length_append, List.length_nil,
     checkerWasm.hdr_len, checkerWasm.helpers_len,
     checkerWasm.part0_len, checkerWasm.part1_len, checkerWasm.part2_len, checkerWasm.part3_len,

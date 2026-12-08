@@ -247,10 +247,10 @@ structure InitStoreSpec (tab : L.Tab) (Lyt : WasmLayout) (st : Store) : Prop whe
   memsSize : st.mems.size = Lyt.totalMems
   globsSize : st.globals.size = Lyt.totalGlobals
   arrMems : ∀ p < Lyt.nb + Lyt.nw,
-    st.mems[p]? = some { pages := 0, max := some capPages, data := #[] }
+    st.mems[p]? = some { pages := 0, max := some capPages, is64 := true, data := #[] }
   romRel : ∃ mem, st.mems[Lyt.memRom]? = some mem ∧ RomRel tab.rom mem
-  solMem : st.mems[Lyt.memSol]? = some { pages := 0, max := some capPages, data := #[] }
-  bufMem : st.mems[Lyt.memBuf]? = some { pages := 0, max := some capPages, data := #[] }
+  solMem : st.mems[Lyt.memSol]? = some { pages := 0, max := some capPages, is64 := true, data := #[] }
+  bufMem : st.mems[Lyt.memBuf]? = some { pages := 0, max := some capPages, is64 := true, data := #[] }
   g0 : st.globals[0]? = some (.i32 0)
   g1 : st.globals[1]? = some (.i32 0)
   gI64 : ∀ i, 2 ≤ i → i < Lyt.totalGlobals → st.globals[i]? = some (.i64 0)
@@ -265,26 +265,27 @@ theorem instantiate_compileCheckerModule {tab : L.Tab} {fnTree : L.NTree} {p : L
     InitStoreSpec tab Lyt st0
   have hromEq : Lyt.romLen = tab.rom.length := tab.romLen_eq
   have hromLt := hp.romLt
-  have hmb : maxByteLen = 2 ^ 31 := rfl
-  have hromPagesLe : Lyt.romPages ≤ maxPages32 := by
-    simp only [WasmLayout.romPages, maxPages32]; omega
+  have hmb : maxByteLen = 2 ^ 34 := rfl
+  have hromPagesLe : Lyt.romPages ≤ maxPages64 := by
+    simp only [WasmLayout.romPages, maxPages64]; omega
   have hmemsOk : ∀ lim ∈ Lyt.memSection,
-      lim.min ≤ maxPages32 ∧ ∀ mx, lim.max = some mx → lim.min ≤ mx ∧ mx ≤ maxPages32 := by
+      lim.is64 = true ∧
+      lim.min ≤ maxPagesOf lim.is64 ∧ ∀ mx, lim.max = some mx → lim.min ≤ mx ∧ mx ≤ maxPagesOf lim.is64 := by
     intro lim hlim
     simp only [WasmLayout.memSection, List.mem_append, List.mem_replicate,
       List.mem_cons, List.not_mem_nil, or_false] at hlim
     rcases hlim with ⟨_, rfl⟩ | rfl | rfl | rfl
-    · exact ⟨by decide, fun mx hmx => by cases hmx; exact ⟨by decide, by decide⟩⟩
-    · exact ⟨hromPagesLe, fun mx hmx => by cases hmx; exact ⟨Nat.le_refl _, hromPagesLe⟩⟩
-    · exact ⟨by decide, fun mx hmx => by cases hmx; exact ⟨by decide, by decide⟩⟩
-    · exact ⟨by decide, fun mx hmx => by cases hmx; exact ⟨by decide, by decide⟩⟩
+    · exact ⟨rfl, by decide, fun mx hmx => by cases hmx; exact ⟨by decide, by decide⟩⟩
+    · exact ⟨rfl, hromPagesLe, fun mx hmx => by cases hmx; exact ⟨Nat.le_refl _, hromPagesLe⟩⟩
+    · exact ⟨rfl, by decide, fun mx hmx => by cases hmx; exact ⟨by decide, by decide⟩⟩
+    · exact ⟨rfl, by decide, fun mx hmx => by cases hmx; exact ⟨by decide, by decide⟩⟩
   have hglobsOk : ∀ g ∈ Lyt.globalSection, g.init.ty = g.ty := by
     intro g hg
     simp only [WasmLayout.globalSection, List.mem_append, List.mem_cons, List.not_mem_nil,
       or_false, List.mem_replicate] at hg
     rcases hg with (rfl | rfl | rfl | rfl) | ⟨_, rfl⟩ <;> rfl
   let mkMem : Limits → MemInst := fun lim => {
-    pages := lim.min, max := lim.max, data := Array.replicate (lim.min * pageSize) 0 }
+    pages := lim.min, max := lim.max, is64 := lim.is64, data := Array.replicate (lim.min * pageSize) 0 }
   let mems0 : Array MemInst := (Lyt.memSection.map mkMem).toArray
   let globs0 : Array Val := (Lyt.globalSection.map (·.init)).toArray
   have hmems0Sz : mems0.size = Lyt.totalMems := by
@@ -293,23 +294,23 @@ theorem instantiate_compileCheckerModule {tab : L.Tab} {fnTree : L.NTree} {p : L
     simp [globs0, WasmLayout.globalSection, WasmLayout.totalGlobals, WasmLayout.gBufPhase,
       WasmLayout.gSolLen]; omega
   have hmems0_arr : ∀ k < Lyt.nb + Lyt.nw,
-      mems0[k]? = some { pages := 0, max := some capPages, data := #[] } := by
+      mems0[k]? = some { pages := 0, max := some capPages, is64 := true, data := #[] } := by
     intro k hk
     simp only [mems0, List.getElem?_toArray, List.getElem?_map, WasmLayout.memSection]
     rw [List.getElem?_append_left (by simp; omega)]
     simp [hk, mkMem]
   have hmems0_rom : mems0[Lyt.memRom]? = some {
-      pages := Lyt.romPages, max := some Lyt.romPages,
+      pages := Lyt.romPages, max := some Lyt.romPages, is64 := true,
       data := Array.replicate (Lyt.romPages * pageSize) 0 } := by
     simp only [mems0, List.getElem?_toArray, List.getElem?_map, WasmLayout.memSection, WasmLayout.memRom]
     rw [List.getElem?_append_right (by simp), List.length_replicate, Nat.sub_self]
     rfl
-  have hmems0_sol : mems0[Lyt.memSol]? = some { pages := 0, max := some capPages, data := #[] } := by
+  have hmems0_sol : mems0[Lyt.memSol]? = some { pages := 0, max := some capPages, is64 := true, data := #[] } := by
     simp only [mems0, List.getElem?_toArray, List.getElem?_map, WasmLayout.memSection, WasmLayout.memSol]
     rw [List.getElem?_append_right (by simp), List.length_replicate,
       show Lyt.nb + Lyt.nw + 1 - (Lyt.nb + Lyt.nw) = 1 by omega]
     rfl
-  have hmems0_buf : mems0[Lyt.memBuf]? = some { pages := 0, max := some capPages, data := #[] } := by
+  have hmems0_buf : mems0[Lyt.memBuf]? = some { pages := 0, max := some capPages, is64 := true, data := #[] } := by
     simp only [mems0, List.getElem?_toArray, List.getElem?_map, WasmLayout.memSection, WasmLayout.memBuf]
     rw [List.getElem?_append_right (by simp), List.length_replicate,
       show Lyt.nb + Lyt.nw + 2 - (Lyt.nb + Lyt.nw) = 2 by omega]
@@ -334,14 +335,14 @@ theorem instantiate_compileCheckerModule {tab : L.Tab} {fnTree : L.NTree} {p : L
         (fun seg st => do let st' ← applyDataSeg st seg; pure (ForInStep.yield st')) := by
     simp only [instantiate, compileCheckerModule, ← hLytDef, bind, Option.bind]
     rw [forIn_push_eq mkMem _ Lyt.memSection #[] (fun lim hlim a => by
-      obtain ⟨h1, h2⟩ := hmemsOk lim hlim
-      have hgt1 : ¬ (lim.min > maxPages32) := by omega
+      obtain ⟨_, h1, h2⟩ := hmemsOk lim hlim
+      have hgt1 : ¬ (lim.min > maxPagesOf lim.is64) := by omega
       simp only [hgt1, ↓reduceIte, pure]
       cases hmx : lim.max with
       | none => simp [mkMem, hmx]
       | some mx =>
         have ⟨h2a, h2b⟩ := h2 mx hmx
-        have hf : (decide (lim.min > mx) || decide (mx > maxPages32)) = false := by
+        have hf : (decide (lim.min > mx) || decide (mx > maxPagesOf lim.is64)) = false := by
           simp only [Bool.or_eq_false_iff, decide_eq_false_iff_not]; omega
         simp [hf, mkMem, hmx])]
     dsimp only []
@@ -363,7 +364,7 @@ theorem instantiate_compileCheckerModule {tab : L.Tab} {fnTree : L.NTree} {p : L
     refine ⟨{ mems := mems0, globals := globs0, growCount := 0 }, rfl,
       hmems0Sz, hglobs0Sz, hmems0_arr, ?_, hmems0_sol, hmems0_buf, hglobs0_0, hglobs0_1, hglobs0_i64⟩
     refine ⟨_, hmems0_rom, ⟨⟨by simp, hromPagesLe, fun mx hmx => by cases hmx; exact Nat.le_refl _⟩,
-      hromLt, by simp [hnil], fun i hi => by simp [hnil] at hi⟩⟩
+      rfl, hromLt, by simp [hnil], fun i hi => by simp [hnil] at hi⟩⟩
   · have hromFit : tab.rom.length ≤ Lyt.romPages * pageSize := by
       simp only [WasmLayout.romPages, pageSize]; omega
     have hfitRom : 0 + (ByteArray.mk tab.rom.toArray).size ≤
@@ -375,14 +376,14 @@ theorem instantiate_compileCheckerModule {tab : L.Tab} {fnTree : L.NTree} {p : L
         (bs := ByteArray.mk tab.rom.toArray) hfitRom
     have hromLtSz : Lyt.memRom < mems0.size := by rw [hmems0Sz]; simp [WasmLayout.memRom, WasmLayout.totalMems]
     have hgetRom : mems0[Lyt.memRom]'hromLtSz = {
-        pages := Lyt.romPages, max := some Lyt.romPages,
+        pages := Lyt.romPages, max := some Lyt.romPages, is64 := true,
         data := Array.replicate (Lyt.romPages * pageSize) 0 } := by
       have := hmems0_rom; rw [Array.getElem?_eq_getElem hromLtSz] at this; exact Option.some.inj this
     have happly : applyDataSeg { mems := mems0, globals := globs0, growCount := 0 }
-        { memIdx := Lyt.memRom, offset := 0, bytes := ByteArray.mk tab.rom.toArray } =
-        some { mems := mems0.set Lyt.memRom { pages := Lyt.romPages, max := some Lyt.romPages, data := data' } hromLtSz,
+        { memIdx := Lyt.memRom, offset := 0, is64 := true, bytes := ByteArray.mk tab.rom.toArray } =
+        some { mems := mems0.set Lyt.memRom { pages := Lyt.romPages, max := some Lyt.romPages, is64 := true, data := data' } hromLtSz,
                globals := globs0, growCount := 0 } := by
-      simp only [applyDataSeg, hromLtSz, ↓reduceDIte, hgetRom, UInt32.toNat_zero]
+      simp only [applyDataSeg, hromLtSz, ↓reduceDIte, hgetRom, beq_self_eq_true, ↓reduceIte, UInt64.toNat_zero]
       rw [hcopy]
     simp only [List.forIn_cons, List.forIn_nil, bind, Option.bind, pure]
     rw [happly]
@@ -391,11 +392,11 @@ theorem instantiate_compileCheckerModule {tab : L.Tab} {fnTree : L.NTree} {p : L
     · intro k hk
       rw [Array.getElem?_set_ne hromLtSz (by simp [WasmLayout.memRom]; omega)]
       exact hmems0_arr k hk
-    · refine ⟨{ pages := Lyt.romPages, max := some Lyt.romPages, data := data' },
+    · refine ⟨{ pages := Lyt.romPages, max := some Lyt.romPages, is64 := true, data := data' },
         Array.getElem?_set_self hromLtSz, ?_⟩
       have hdsz : data'.size = Lyt.romPages * pageSize := by rw [hsz', Array.size_replicate]
       refine ⟨⟨hdsz, hromPagesLe, fun mx hmx => by cases hmx; exact Nat.le_refl _⟩,
-        hromLt, by show tab.rom.length ≤ data'.size; rw [hdsz]; exact hromFit, ?_⟩
+        rfl, hromLt, by show tab.rom.length ≤ data'.size; rw [hdsz]; exact hromFit, ?_⟩
       intro i hi
       have h1 := hin' i (by show i < tab.rom.toArray.size; simpa using hi)
         (by rw [hdsz]; omega)
@@ -406,13 +407,15 @@ theorem instantiate_compileCheckerModule {tab : L.Tab} {fnTree : L.NTree} {p : L
       exact hmems0_buf
 
 theorem loadHostBytes_spec {st : Store} {memIdx : Nat} {mem : MemInst} {bs : ByteArray}
-    (hget : st.mems[memIdx]? = some mem) (hwf : mem.Wf) (hmax : mem.max = some capPages)
+    (hget : st.mems[memIdx]? = some mem) (hwf : mem.Wf) (his64 : mem.is64 = true)
+    (hmax : mem.max = some capPages)
     (hpg : mem.pages ≤ capPages) (hbs : bs.size ≤ maxByteLen) :
     ∃ st' mem', loadHostBytes st memIdx bs = some st' ∧
       st'.mems.size = st.mems.size ∧
       st'.globals = st.globals ∧
       st'.mems[memIdx]? = some mem' ∧
       (∀ j, j ≠ memIdx → st'.mems[j]? = st.mems[j]?) ∧
+      mem'.is64 = true ∧
       mem'.max = some capPages ∧
       mem'.pages ≤ capPages ∧
       bs.size ≤ mem'.pages * pageSize ∧
@@ -422,14 +425,15 @@ theorem loadHostBytes_spec {st : Store} {memIdx : Nat} {mem : MemInst} {bs : Byt
     rw [Array.getElem?_eq_getElem hlt] at hget; exact Option.some.inj hget
   let needPages := (bs.size + pageSize - 1) / pageSize
   let pages := max mem.pages needPages
-  have hmb : maxByteLen = 2 ^ 31 := rfl
+  have hmb : maxByteLen = 2 ^ 34 := rfl
   have hps : pageSize = 65536 := rfl
-  have hcp : capPages = 32768 := rfl
-  have hmp32 : maxPages32 = 65536 := rfl
+  have hcp : capPages = 262144 := rfl
+  have hmp64 : maxPages64 = 2 ^ 48 := rfl
+  have hmpOf : maxPagesOf mem.is64 = maxPages64 := by rw [his64]; rfl
   have hneedLe : needPages ≤ capPages := by
     show (bs.size + pageSize - 1) / pageSize ≤ capPages; rw [hps, hcp]; omega
   have hpgLe : pages ≤ capPages := Nat.max_le.mpr ⟨hpg, hneedLe⟩
-  have hpg32 : pages ≤ maxPages32 := by omega
+  have hpg64 : pages ≤ maxPages64 := by omega
   have hgrownSz : (mem.data ++ Array.replicate ((pages - mem.pages) * pageSize) 0).size = pages * pageSize := by
     simp only [Array.size_append, Array.size_replicate, hwf.1]
     have hle : mem.pages ≤ pages := Nat.le_max_left _ _
@@ -444,9 +448,10 @@ theorem loadHostBytes_spec {st : Store} {memIdx : Nat} {mem : MemInst} {bs : Byt
   obtain ⟨data', hcopy, hsz', hin', _⟩ := copyBytesInto_spec (offset := 0) (bs := bs) hfit0
   have hdsz : data'.size = pages * pageSize := hsz'.trans hgrownSz
   let mem' : MemInst := { mem with pages := pages, data := data' }
-  have hcond : (decide (max mem.pages ((bs.size + pageSize - 1) / pageSize) ≤ maxPages32) &&
+  have hcond : (decide (max mem.pages ((bs.size + pageSize - 1) / pageSize) ≤ maxPagesOf mem.is64) &&
       decide (max mem.pages ((bs.size + pageSize - 1) / pageSize) ≤ capPages)) = true := by
-    simp [show max mem.pages ((bs.size + pageSize - 1) / pageSize) = pages from rfl, hpg32, hpgLe]
+    rw [hmpOf]
+    simp [show max mem.pages ((bs.size + pageSize - 1) / pageSize) = pages from rfl, hpg64, hpgLe]
   have hload : loadHostBytes st memIdx bs = some { st with mems := st.mems.set memIdx mem' hlt } := by
     simp only [loadHostBytes, hlt, ↓reduceDIte, hmemEq, hmax, Option.getD_some, hcond, ↓reduceIte]
     rw [hcopy]
@@ -454,9 +459,10 @@ theorem loadHostBytes_spec {st : Store} {memIdx : Nat} {mem : MemInst} {bs : Byt
   refine ⟨{ st with mems := st.mems.set memIdx mem' hlt }, mem', hload,
     by simp, rfl, Array.getElem?_set_self hlt,
     fun j hj => Array.getElem?_set_ne hlt (Ne.symm hj),
-    hmax, hpgLe, hbsFit, ?_⟩
-  refine ⟨⟨hdsz, hpg32, fun mx hmx => by dsimp only [mem'] at hmx; rw [hmax] at hmx; cases hmx; exact hpgLe⟩,
-    hbs, rfl, by show bs.size ≤ data'.size; rw [hdsz]; exact hbsFit, ?_⟩
+    his64, hmax, hpgLe, hbsFit, ?_⟩
+  refine ⟨⟨hdsz, by rw [show mem'.is64 = true from his64]; exact hpg64,
+      fun mx hmx => by dsimp only [mem'] at hmx; rw [hmax] at hmx; cases hmx; exact hpgLe⟩,
+    his64, hbs, rfl, by show bs.size ≤ data'.size; rw [hdsz]; exact hbsFit, ?_⟩
   intro i hi
   have hi' : i < bs.size := hi
   simpa [mem'] using hin' i hi' (by show 0 + i < data'.size; rw [hdsz]; omega)
@@ -471,6 +477,7 @@ def readMemBytes (mem : MemInst) (n : Nat) : ByteArray :=
 /-- Relation saying linear memory `mem` holds the 64-bit word array `B` in little-endian at offset 0. -/
 structure MemBufRel (B : Array L.Word) (mem : MemInst) : Prop where
   memWf : mem.Wf
+  is64 : mem.is64 = true
   maxEq : mem.max = some capPages
   pagesLe : mem.pages ≤ capPages
   lenLe : B.size ≤ capWords
@@ -483,8 +490,8 @@ theorem readMemBytes_arr64 {arr : Array L.Word} {len : UInt64} {mem : MemInst}
     bs.size = 8 * k ∧ bs.size ≤ maxByteLen ∧
     ∀ i (hi : i < k), readU64LE bs.data (8 * i) = some (arr[i]'(Nat.lt_of_lt_of_le hi hk)) := by
   intro bs
-  have hcap : capWords = 2 ^ 28 := rfl
-  have hmb : maxByteLen = 2 ^ 31 := rfl
+  have hcap : capWords = 2 ^ 31 := rfl
+  have hmb : maxByteLen = 2 ^ 34 := rfl
   have hsz : bs.size = 8 * k := by show (Array.ofFn (n := 8 * k) _).size = 8 * k; simp
   have hle : bs.size ≤ maxByteLen := by have := hrel.lenLt; omega
   refine ⟨hsz, hle, fun i hi => ?_⟩
@@ -505,7 +512,8 @@ theorem readMemBytes_arr64 {arr : Array L.Word} {len : UInt64} {mem : MemInst}
 
 theorem loadHostBytes_memBufRel {st : Store} {memIdx : Nat} {mem : MemInst}
     {B : Array L.Word} {bs : ByteArray}
-    (hget : st.mems[memIdx]? = some mem) (hwf : mem.Wf) (hmax : mem.max = some capPages)
+    (hget : st.mems[memIdx]? = some mem) (hwf : mem.Wf) (his64 : mem.is64 = true)
+    (hmax : mem.max = some capPages)
     (hpg : mem.pages ≤ capPages) (hBlen : B.size ≤ capWords)
     (hbsSz : bs.size = 8 * B.size)
     (hbsW : ∀ i (hi : i < B.size), readU64LE bs.data (8 * i) = some B[i]) :
@@ -515,14 +523,14 @@ theorem loadHostBytes_memBufRel {st : Store} {memIdx : Nat} {mem : MemInst}
       st'.mems[memIdx]? = some mem' ∧
       (∀ j, j ≠ memIdx → st'.mems[j]? = st.mems[j]?) ∧
       MemBufRel B mem' := by
-  have hcap : capWords = 2 ^ 28 := rfl
-  have hmb : maxByteLen = 2 ^ 31 := rfl
+  have hcap : capWords = 2 ^ 31 := rfl
+  have hmb : maxByteLen = 2 ^ 34 := rfl
   have hbsLe : bs.size ≤ maxByteLen := by rw [hbsSz, hmb]; rw [hcap] at hBlen; omega
-  obtain ⟨st', mem', hload, hmsz, hgl, hm', hoth, hmax', hpg', hfit', ha8⟩ :=
-    loadHostBytes_spec hget hwf hmax hpg hbsLe
+  obtain ⟨st', mem', hload, hmsz, hgl, hm', hoth, his64', hmax', hpg', hfit', ha8⟩ :=
+    loadHostBytes_spec hget hwf his64 hmax hpg hbsLe
   have hps : pageSize = 65536 := rfl
   have hBfit : B.size ≤ mem'.pages * 8192 := by rw [hbsSz, hps] at hfit'; omega
-  refine ⟨st', mem', hload, hmsz, hgl, hm', hoth, ⟨ha8.memWf, hmax', hpg', hBlen, hBfit, ?_⟩⟩
+  refine ⟨st', mem', hload, hmsz, hgl, hm', hoth, ⟨ha8.memWf, his64', hmax', hpg', hBlen, hBfit, ?_⟩⟩
   intro i hi
   have h8m : 8 * i + 8 ≤ mem'.data.size := by rw [ha8.memWf.1, hps]; omega
   have h8b : 8 * i + 8 ≤ bs.data.size := by show 8 * i + 8 ≤ bs.size; omega
@@ -535,12 +543,13 @@ theorem loadHostBytes_memBufRel {st : Store} {memIdx : Nat} {mem : MemInst}
 
 /-- Any well-formed zero-tailed word memory represents an `Array L.Word` of any size `n ≤ capWords`
     (reading live bytes below `mem.pages * 8192` and `0` in the zero tail). -/
-theorem Arr64Rel.resizeTo {mem : MemInst} (hwf : mem.Wf) (hmax : mem.max = some capPages)
+theorem Arr64Rel.resizeTo {mem : MemInst} (hwf : mem.Wf) (his64 : mem.is64 = true)
+    (hmax : mem.max = some capPages)
     (hpg : mem.pages ≤ capPages) {n : Nat} (hn : n ≤ capWords) :
     ∃ arr0 : Array L.Word, arr0.size = n ∧ Arr64Rel arr0 (UInt64.ofNat n) mem := by
   let arr0 : Array L.Word := Array.ofFn (n := n) fun i =>
     if i.val < mem.pages * 8192 then (readU64LE mem.data (8 * i.val)).getD 0 else 0
-  refine ⟨arr0, by simp [arr0], hwf, hmax, hpg, by simp [arr0, hn], by simp [arr0], ?_, ?_⟩
+  refine ⟨arr0, by simp [arr0], hwf, his64, hmax, hpg, by simp [arr0, hn], by simp [arr0], ?_, ?_⟩
   · intro i hi him
     have hi' : i < n := by simpa [arr0] using hi
     have h8 : 8 * i + 8 ≤ mem.data.size := by rw [hwf.1]; simp only [pageSize]; omega
@@ -551,14 +560,15 @@ theorem Arr64Rel.resizeTo {mem : MemInst} (hwf : mem.Wf) (hmax : mem.max = some 
     have hnot : ¬ (i < mem.pages * 8192) := by omega
     simp only [arr0, Array.getElem_ofFn, hnot, ↓reduceIte]
 
-/-- Trivial empty `Arr8Rel` for any well-formed memory. -/
-theorem Arr8Rel.empty {mem : MemInst} (hwf : mem.Wf) : Arr8Rel #[] 0 mem :=
-  ⟨hwf, Nat.zero_le _, rfl, Nat.zero_le _, (fun _ hi => nomatch hi)⟩
+/-- Trivial empty `Arr8Rel` for any well-formed `memory64` memory. -/
+theorem Arr8Rel.empty {mem : MemInst} (hwf : mem.Wf) (his64 : mem.is64 = true) : Arr8Rel #[] 0 mem :=
+  ⟨hwf, his64, Nat.zero_le _, rfl, Nat.zero_le _, (fun _ hi => nomatch hi)⟩
 
-/-- Trivial empty `Arr64Rel` for any well-formed `capPages` memory. -/
-theorem Arr64Rel.empty {mem : MemInst} (hwf : mem.Wf) (hmax : mem.max = some capPages)
+/-- Trivial empty `Arr64Rel` for any well-formed `capPages` `memory64` memory. -/
+theorem Arr64Rel.empty {mem : MemInst} (hwf : mem.Wf) (his64 : mem.is64 = true)
+    (hmax : mem.max = some capPages)
     (hpg : mem.pages ≤ capPages) : Arr64Rel #[] 0 mem :=
-  ⟨hwf, hmax, hpg, Nat.zero_le _, rfl, (fun _ hi _ => nomatch hi), (fun _ hi _ => nomatch hi)⟩
+  ⟨hwf, his64, hmax, hpg, Nat.zero_le _, rfl, (fun _ hi _ => nomatch hi), (fun _ hi _ => nomatch hi)⟩
 
 /-! ## Driver building-block lemmas -/
 
@@ -623,23 +633,24 @@ theorem evalInstrs_emitCheckHostByteBuf_ok (Lyt : WasmLayout) (mod : Module) (or
     (locs : Array Val) (st : Store)
     (hloc : locs[lenLoc]? = some (.i64 (UInt64.ofNat n)))
     (hmem : st.mems[memIdx]? = some mem)
+    (his64 : mem.is64 = true)
     (hnLe : n ≤ maxByteLen) (hpgLe : mem.pages ≤ capPages) (hfit : n ≤ mem.pages * pageSize) :
     evalInstrs mod oracle fuel 1 lbls (Driver.emitCheckHostByteBuf Lyt memIdx lenLoc) [] locs st =
       .normal [] locs st := by
-  have hmb : maxByteLen = 2 ^ 31 := rfl
-  have hcp : capPages = 32768 := rfl
+  have hmb : maxByteLen = 2 ^ 34 := rfl
+  have hcp : capPages = 262144 := rfl
   have hps : pageSize = 65536 := rfl
   have hn64 : (UInt64.ofNat n).toNat = n := u64_ofNat_toNat_of_lt (by omega)
   have hmb64 : (UInt64.ofNat maxByteLen).toNat = maxByteLen := u64_ofNat_toNat_of_lt (by omega)
   have hnot1 : ¬ (UInt64.ofNat maxByteLen < UInt64.ofNat n) := by
     rw [UInt64.lt_iff_toNat_lt, hn64, hmb64]; omega
-  have hshl : ((UInt32.ofNat mem.pages).toUInt64 <<< 16).toNat = mem.pages * pageSize := by
+  have hshl : (UInt64.ofNat mem.pages <<< 16).toNat = mem.pages * pageSize := by
     rw [hcp] at hpgLe
     rw [UInt64.toNat_shiftLeft, show (16 : UInt64).toNat = 16 by decide,
-      u32_toUInt64_toNat, u32_ofNat_toNat_of_lt (by omega),
+      u64_ofNat_toNat_of_lt (by omega),
       show 16 % 64 = 16 by decide, Nat.shiftLeft_eq, show (2 : Nat) ^ 16 = 65536 by decide]
     rw [Nat.mod_eq_of_lt (by omega), hps]
-  have hnot2 : ¬ ((UInt32.ofNat mem.pages).toUInt64 <<< 16 < UInt64.ofNat n) := by
+  have hnot2 : ¬ (UInt64.ofNat mem.pages <<< 16 < UInt64.ofNat n) := by
     rw [UInt64.lt_iff_toNat_lt, hshl, hn64]; omega
   simp only [Driver.emitCheckHostByteBuf]
   rw [evalInstrs_cons]; simp only [evalInstr, stepInstr, hloc]
@@ -647,8 +658,7 @@ theorem evalInstrs_emitCheckHostByteBuf_ok (Lyt : WasmLayout) (mod : Module) (or
   rw [evalInstrs_cons]; simp only [evalInstr, stepInstr, hnot1, decide_false, boolToI32_false]
   rw [evalInstrs_cons, evalInstr_if_empty_false, evalInstrs_nil]; dsimp only []
   rw [evalInstrs_cons]; simp only [evalInstr, stepInstr, hloc]
-  rw [evalInstrs_cons]; simp only [evalInstr, stepInstr, hmem]
-  rw [evalInstrs_cons]; simp only [evalInstr, stepInstr]
+  rw [evalInstrs_cons]; simp only [evalInstr, stepInstr, hmem, his64, ↓reduceIte]
   rw [evalInstrs_cons]; simp only [evalInstr, stepInstr]
   rw [evalInstrs_cons]; simp only [evalInstr, stepInstr]
   rw [evalInstrs_cons]; simp only [evalInstr, stepInstr, hnot2, decide_false, boolToI32_false]
@@ -811,7 +821,7 @@ theorem evalInstrs_emitInitLoadMem {tab : L.Tab} {Lyt : WasmLayout} {fnTree : L.
       mem.pages ≤ capPages ∧ pb.size ≤ mem.pages * pageSize ∧ Arr8Rel pb.data (UInt64.ofNat pb.size) mem)
     (hOthArr : ∀ q < Lyt.nb + Lyt.nw,
       q ≠ tab.pos8 cfg.inArr → q ≠ tab.pos8 cfg.pbArr →
-      st.mems[q]? = some { pages := 0, max := some capPages, data := #[] })
+      st.mems[q]? = some { pages := 0, max := some capPages, is64 := true, data := #[] })
     (hRom : ∃ mem, st.mems[Lyt.memRom]? = some mem ∧ RomRel tab.rom mem)
     (hg0 : st.globals[0]? = some (.i32 0)) (hg1 : st.globals[1]? = some (.i32 0))
     (hgI64 : ∀ i, 2 ≤ i → i < Lyt.totalGlobals → st.globals[i]? = some (.i64 0)) :
@@ -829,10 +839,10 @@ theorem evalInstrs_emitInitLoadMem {tab : L.Tab} {Lyt : WasmLayout} {fnTree : L.
   simp only [Driver.emitInitLoadMem]
   repeat' rw [evalInstrs_append]
   rw [evalInstrs_emitCheckHostByteBuf_ok Lyt mod oracle fuel lbls _ _ b.size inMem locs st
-    hInLoc hInGet hInA8.lenLt hInPg hInFit]
+    hInLoc hInGet hInA8.is64 hInA8.lenLt hInPg hInFit]
   dsimp only []
   rw [evalInstrs_emitCheckHostByteBuf_ok Lyt mod oracle fuel lbls _ _ pb.size pbMem locs st
-    hPbLoc hPbGet hPbA8.lenLt hPbPg hPbFit]
+    hPbLoc hPbGet hPbA8.is64 hPbA8.lenLt hPbPg hPbFit]
   dsimp only []
   obtain ⟨st1, hev1, hm1, hgsz1, hset1, hoth1⟩ :=
     evalInstrs_setByteLens hm oracle fuel 1 lbls (tab.pos8 cfg.inArr) (tab.pos8 cfg.pbArr)
@@ -910,11 +920,11 @@ theorem evalInstrs_emitInitLoadMem {tab : L.Tab} {Lyt : WasmLayout} {fnTree : L.
           refine ⟨UInt64.ofNat pb.size, pbMem, by simpa [hp1] using hglA, by dsimp; rw [hm2, hm1]; exact hPbGet,
             by simpa [loadMemCfg, L.Mem.arr8, h1] using hPbA8⟩
         · have hp2 : tab.pos8 a ≠ tab.pos8 cfg.pbArr := tab.pos8_ne ha hcfg.pbDom h2
-          refine ⟨0, { pages := 0, max := some capPages, data := #[] },
+          refine ⟨0, { pages := 0, max := some capPages, is64 := true, data := #[] },
             by simpa [hp1, hp2] using hglA,
             by dsimp; rw [hm2, hm1]; exact hOthArr (tab.pos8 a) (by omega) hp1 hp2, ?_⟩
           simp only [loadMemCfg, L.Mem.arr8, h1, h2, ↓reduceIte]
-          exact Arr8Rel.empty ⟨rfl, Nat.zero_le _, fun mx hmx => by cases hmx; exact Nat.zero_le _⟩
+          exact Arr8Rel.empty ⟨rfl, Nat.zero_le _, fun mx hmx => by cases hmx; exact Nat.zero_le _⟩ rfl
     arr64Rel := fun s hs => by
       have ⟨hsGe, hsLt⟩ := tab.pos64_lt hs
       let j := wordIdx tab s
@@ -924,7 +934,7 @@ theorem evalInstrs_emitInitLoadMem {tab : L.Tab} {Lyt : WasmLayout} {fnTree : L.
           some (.i64 (UInt64.ofNat capWords)) := by
         rw [Array.getElem?_set_ne hltF (by simp [WasmLayout.gFrozenRO, WasmLayout.gLen]; omega), ← hmw]
         exact hset2 j hjLt
-      refine ⟨UInt64.ofNat capWords, { pages := 0, max := some capPages, data := #[] }, hglS,
+      refine ⟨UInt64.ofNat capWords, { pages := 0, max := some capPages, is64 := true, data := #[] }, hglS,
         by dsimp; rw [hm2, hm1]; exact hOthArr (tab.pos64 s) (by omega) (by omega) (by omega), ?_⟩
       simpa [loadMemCfg, L.Mem.arr64] using Arr64Rel.initZero capWords (Nat.le_refl _)
     romRel := by dsimp; rw [hm2, hm1]; exact hRom

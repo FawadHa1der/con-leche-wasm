@@ -327,17 +327,19 @@ theorem readU64LE_writeU32LE {data : Array UInt8} {idx : L.Word} {w v : L.Word}
 
 /-! ## Array & store simulation relations -/
 
-/-- Byte array relation: `arr` occupies the prefix `[0, arr.size)` of `mem`. -/
+/-- Byte array relation: `arr` occupies the prefix `[0, arr.size)` of `memory64` `mem`. -/
 structure Arr8Rel (arr : Array UInt8) (len : UInt64) (mem : MemInst) : Prop where
   memWf : mem.Wf
+  is64 : mem.is64 = true
   lenLt : arr.size ≤ maxByteLen
   lenEq : len = UInt64.ofNat arr.size
   fit : arr.size ≤ mem.data.size
   bytes : ∀ i (hi : i < arr.size), mem.data[i]'(Nat.lt_of_lt_of_le hi fit) = arr[i]
 
-/-- Demand-grown zero-tailed word array relation. -/
+/-- Demand-grown zero-tailed `memory64` word array relation. -/
 structure Arr64Rel (arr : Array L.Word) (len : UInt64) (mem : MemInst) : Prop where
   memWf : mem.Wf
+  is64 : mem.is64 = true
   maxEq : mem.max = some capPages
   pagesLe : mem.pages ≤ capPages
   lenLt : arr.size ≤ capWords
@@ -347,29 +349,30 @@ structure Arr64Rel (arr : Array L.Word) (len : UInt64) (mem : MemInst) : Prop wh
   zeroTail : ∀ i (hi : i < arr.size), mem.pages * 8192 ≤ i →
     arr[i] = 0
 
-/-- Constant ROM linear memory relation. -/
+/-- Constant ROM `memory64` linear memory relation. -/
 structure RomRel (rom : List UInt8) (mem : MemInst) : Prop where
   memWf : mem.Wf
+  is64 : mem.is64 = true
   lenLt : rom.length < maxByteLen
   fit : rom.length ≤ mem.data.size
   bytes : ∀ i (hi : i < rom.length), mem.data[i]'(Nat.lt_of_lt_of_le hi fit) = rom[i]
 
-/-- Growing a zero-tailed word memory preserves `Arr64Rel` for any `delta`! -/
+/-- Growing a zero-tailed `memory64` word memory preserves `Arr64Rel` for any `delta`! -/
 theorem Arr64Rel.grow {arr : Array L.Word} {len : UInt64} {mem : MemInst}
     (h : Arr64Rel arr len mem) (delta : Nat) (hnew : mem.pages + delta ≤ capPages) :
     Arr64Rel arr len { mem with
       pages := mem.pages + delta
       data := mem.data ++ Array.replicate (delta * pageSize) 0 } := by
-  have hcap : capPages ≤ maxPages32 := by decide
+  have hcap : capPages ≤ maxPages64 := by decide
   have hsz_new : (mem.data ++ Array.replicate (delta * pageSize) 0).size =
       (mem.pages + delta) * pageSize := by
     simp only [Array.size_append, Array.size_replicate, h.memWf.1, Nat.add_mul]
   have hwf' : MemInst.Wf { mem with
       pages := mem.pages + delta
       data := mem.data ++ Array.replicate (delta * pageSize) 0 } :=
-    ⟨hsz_new, by dsimp; omega, fun mx hmx => by
+    ⟨hsz_new, by dsimp; rw [h.is64]; simp only [maxPagesOf, ↓reduceIte]; omega, fun mx hmx => by
       dsimp at hmx ⊢; rw [h.maxEq] at hmx; cases hmx; exact hnew⟩
-  refine ⟨hwf', h.maxEq, hnew, h.lenLt, h.lenEq, ?_, ?_⟩
+  refine ⟨hwf', h.is64, h.maxEq, hnew, h.lenLt, h.lenEq, ?_, ?_⟩
   · intro i hi hlt
     dsimp only at hlt ⊢
     by_cases hold : i < mem.pages * 8192
@@ -394,11 +397,12 @@ theorem Arr64Rel.grow {arr : Array L.Word} {len : UInt64} {mem : MemInst}
     dsimp only at hge
     exact h.zeroTail i hi (Nat.le_trans (Nat.mul_le_mul_right 8192 (Nat.le_add_right _ _)) hge)
 
-/-- Initial zero-page memory satisfies `Arr64Rel` for `Array.replicate n 0` (`n ≤ capWords`). -/
+/-- Initial zero-page `memory64` memory satisfies `Arr64Rel` for `Array.replicate n 0` (`n ≤ capWords`). -/
 theorem Arr64Rel.initZero (n : Nat) (hn : n ≤ capWords) :
-    Arr64Rel (Array.replicate n 0) (UInt64.ofNat n) { pages := 0, max := some capPages, data := #[] } := by
+    Arr64Rel (Array.replicate n 0) (UInt64.ofNat n)
+      { pages := 0, max := some capPages, data := #[], is64 := true } := by
   refine ⟨⟨(Nat.zero_mul pageSize).symm, Nat.zero_le _, fun mx hmx => by cases hmx; exact Nat.zero_le _⟩,
-    rfl, Nat.zero_le _, by simp [hn], by simp, ?_, ?_⟩
+    rfl, rfl, Nat.zero_le _, by simp [hn], by simp, ?_, ?_⟩
   · intro i _ hlt; simp at hlt
   · intro i hi _; simp
 

@@ -4,7 +4,7 @@
 #   1. Full `lake build` succeeds with 0 errors and 0 warnings (including all `#guard_msgs in #print axioms`).
 #   2. ZERO `sorry`, `admit`, `axiom`, or `native_decide` appear anywhere in `ConAguaWasm/`.
 #   3. Re-emitting `checker.wasm` from `lake exe emit-wasm` reproduces the committed `checker.wasm` byte-for-byte.
-#   4. `checker.wasm` passes BOTH `wasm-validate --enable-multi-memory` (wabt) AND Node/V8 `WebAssembly.validate`.
+#   4. `checker.wasm` passes BOTH `wasm-validate --enable-memory64 --enable-multi-memory` (wabt) AND Node/V8 `WebAssembly.validate`.
 #   5. Differential test suite (`DiffEmit` + `tests/diff_wasm.mjs`) passes 100%.
 #   6. Full E2E test suite (`scripts/e2e.mjs`) passes in BOTH sequential and `--jobs=4` parallel modes
 #      (0 UNSOUND, 0 INCOMPLETE, 0 CRASH, 0 TIMEOUT), plus ConAgua corner tests.
@@ -100,8 +100,8 @@ cmp -s checker.wasm "$TMP_WASM"
 echo "PASS: checker.wasm matches emit-wasm output byte-for-byte ($(wc -c < checker.wasm) bytes)"
 sha256sum checker.wasm
 
-echo "=== [4/7] Validating checker.wasm (wabt + V8) and JS/browser harnesses ==="
-wasm-validate --enable-multi-memory checker.wasm
+echo "=== [4/7] Validating Wasm64 checker.wasm (wabt + V8 + memory64 binary check) and JS/browser harnesses ==="
+wasm-validate --enable-memory64 --enable-multi-memory checker.wasm
 node --check bin/con-agua-wasm.mjs
 node --check bin/worker.mjs
 node --check web/checker.mjs
@@ -109,11 +109,54 @@ node --check scripts/e2e.mjs
 node --check tests/diff_wasm.mjs
 node --input-type=module -e '
   import fs from "node:fs";
-  import zlib from "node:zlib";
   import { ConAguaWasmChecker, sha256Hex } from "./web/checker.mjs";
   const bytes = new Uint8Array(fs.readFileSync("checker.wasm"));
   if (!WebAssembly.validate(bytes)) {
     console.error("FAIL: V8 WebAssembly.validate returned false");
+    process.exit(1);
+  }
+  const readULEB = (buf, pos) => {
+    let val = 0n, shift = 0n;
+    while (true) {
+      const b = buf[pos++];
+      val |= BigInt(b & 0x7f) << shift;
+      if ((b & 0x80) === 0) return [val, pos];
+      shift += 7n;
+    }
+  };
+  let pos = 8, memCount = 0, mem64Count = 0, dataOk = false;
+  while (pos < bytes.length) {
+    const id = bytes[pos++];
+    const [len, next] = readULEB(bytes, pos);
+    if (id === 0x05) {
+      let p = next;
+      const [cnt, p1] = readULEB(bytes, p);
+      memCount = Number(cnt);
+      p = p1;
+      for (let i = 0; i < memCount; i++) {
+        const flags = bytes[p++];
+        if (flags !== 0x05) {
+          console.error(`FAIL: checker.wasm memory ${i} flags=0x${flags.toString(16)} (expected 0x05 memory64+max)`);
+          process.exit(1);
+        }
+        mem64Count++;
+        [, p] = readULEB(bytes, p);
+        [, p] = readULEB(bytes, p);
+      }
+    } else if (id === 0x0B) {
+      let p = next;
+      const [cnt, p1] = readULEB(bytes, p);
+      p = p1;
+      const mode = bytes[p++];
+      if (mode === 0x02) [, p] = readULEB(bytes, p);
+      if (Number(cnt) === 1 && bytes[p] === 0x42 && bytes[p + 1] === 0x00 && bytes[p + 2] === 0x0B) {
+        dataOk = true;
+      }
+    }
+    pos = next + Number(len);
+  }
+  if (memCount !== 208 || mem64Count !== 208 || !dataOk) {
+    console.error(`FAIL: Wasm64 structural check failed (memCount=${memCount}, mem64Count=${mem64Count}, dataOk=${dataOk})`);
     process.exit(1);
   }
   const mod = new WebAssembly.Module(bytes);
@@ -128,13 +171,14 @@ node --input-type=module -e '
     console.error("FAIL: web/checker.mjs smoke test failed:", r);
     process.exit(1);
   }
-  console.log("PASS: V8 WebAssembly.validate = true, web/checker.mjs ACCEPT (" + r.elapsedMs.toFixed(0) + "ms), exports:", exports.join(", "));
+  console.log(`PASS: Wasm64 (${mem64Count}/${memCount} memory64, i64.const 0 ROM), V8 validate=true, web/checker.mjs ACCEPT (${r.elapsedMs.toFixed(0)}ms), exports: ${exports.join(", ")}`);
 '
 
-echo "=== [5/7] Differential test suite (L vs formal Wasm vs V8 vs wasm-validate) ==="
-lake env lean --run ConAguaWasm/Test/DiffEmit.lean /tmp/con_agua_audit_diff
-node tests/diff_wasm.mjs /tmp/con_agua_audit_diff
-rm -rf /tmp/con_agua_audit_diff
+echo "=== [5/7] Differential test suite (L vs formal Wasm64 vs V8 vs wasm-validate) ==="
+lake env lean --run ConAguaWasm/Test/DiffEmit.lean /tmp/con_agua_audit_diff.wasm /tmp/con_agua_audit_diff.json
+wasm-validate --enable-memory64 --enable-multi-memory /tmp/con_agua_audit_diff.wasm
+node tests/diff_wasm.mjs /tmp/con_agua_audit_diff.wasm /tmp/con_agua_audit_diff.json
+rm -f /tmp/con_agua_audit_diff.wasm /tmp/con_agua_audit_diff.json
 
 echo "=== [6/7] ConAgua corner fixtures (sequential + --jobs=4; D60 checked explicitly) ==="
 node scripts/e2e.mjs --tests=.lake/packages/ConAgua/tests/corners --jobs=1 --parallel=2 --only='^(?!e2e/natval_escaped_digits\.ndjson$)'

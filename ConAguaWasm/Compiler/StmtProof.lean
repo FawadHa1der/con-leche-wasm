@@ -2593,7 +2593,7 @@ private theorem evalInstrs_compileStmt_go {tab : L.Tab} {Lyt : WasmLayout} {fnTr
                           | plain a => exact hwd
                           | tier a t => simp only [warrWf, Bool.and_eq_true] at hwd; exact tab.dom64_tierA hwd.1 dtier
                         obtain ⟨_, _, _, _, ha64⟩ := hrel.arr64Rel da hdom
-                        have := ha64.lenLt; have hcap : capWords = 2 ^ 28 := rfl
+                        have := ha64.lenLt; have hcap : capWords = 2 ^ 31 := rfl
                         exact u64_ofNat_toNat_of_lt (by omega)
                       have hsaLen : (m.len64 sa).toNat = (m.arr64 sa).size := by
                         have hdom : tab.dom64 sa = true := by
@@ -2601,7 +2601,7 @@ private theorem evalInstrs_compileStmt_go {tab : L.Tab} {Lyt : WasmLayout} {fnTr
                           | plain a => exact hws
                           | tier a t => simp only [warrWf, Bool.and_eq_true] at hws; exact tab.dom64_tierA hws.1 stier
                         obtain ⟨_, _, _, _, ha64⟩ := hrel.arr64Rel sa hdom
-                        have := ha64.lenLt; have hcap : capWords = 2 ^ 28 := rfl
+                        have := ha64.lenLt; have hcap : capWords = 2 ^ 31 := rfl
                         exact u64_ofNat_toNat_of_lt (by omega)
                       rw [hdaLen] at hdSlice; rw [hsaLen] at hsSlice
                       rw [evalInstrs_cons]; simp only [evalInstr, stepInstr]
@@ -2744,19 +2744,19 @@ private theorem evalInstrs_compileStmt_go {tab : L.Tab} {Lyt : WasmLayout} {fnTr
                       | plain a => exact hwd
                       | tier a t => simp only [warrWf, Bool.and_eq_true] at hwd; exact tab.dom64_tierA hwd.1 dtier
                     obtain ⟨_, _, _, _, ha64⟩ := hrel.arr64Rel da hdom
-                    have := ha64.lenLt; have hcap : capWords = 2 ^ 28 := rfl
+                    have := ha64.lenLt; have hcap : capWords = 2 ^ 31 := rfl
                     exact u64_ofNat_toNat_of_lt (by omega)
                   have hsLen : (UInt64.ofNat (m.src8 s).size).toNat = (m.src8 s).size := by
                     cases s with
                     | arr a =>
                       obtain ⟨_, _, _, _, ha8⟩ := hrel.arr8Rel a hws
-                      have := ha8.lenLt; have hmb : maxByteLen = 2 ^ 31 := rfl
+                      have := ha8.lenLt; have hmb : maxByteLen = 2 ^ 34 := rfl
                       simp only [L.Mem.src8]
                       exact u64_ofNat_toNat_of_lt (by omega)
                     | rom d =>
                       have ⟨hb, _⟩ := romHas_spec hws
                       obtain ⟨_, _, hrom⟩ := hrel.romRel
-                      have := hrom.lenLt; have hmb : maxByteLen = 2 ^ 31 := rfl
+                      have := hrom.lenLt; have hmb : maxByteLen = 2 ^ 34 := rfl
                       simp only [L.Mem.src8, List.size_toArray]
                       exact u64_ofNat_toNat_of_lt (by omega)
                   rw [hdaLen] at hdSlice; rw [hsLen] at hsSlice
@@ -2828,13 +2828,13 @@ private theorem evalInstrs_compileStmt_go {tab : L.Tab} {Lyt : WasmLayout} {fnTr
           cases s with
           | arr a =>
             obtain ⟨_, _, _, _, ha8⟩ := hrel.arr8Rel a hws
-            have := ha8.lenLt; have hmb : maxByteLen = 2 ^ 31 := rfl
+            have := ha8.lenLt; have hmb : maxByteLen = 2 ^ 34 := rfl
             simp only [L.Mem.src8]
             exact u64_ofNat_toNat_of_lt (by omega)
           | rom d =>
             have ⟨hb, _⟩ := romHas_spec hws
             obtain ⟨_, _, hrom⟩ := hrel.romRel
-            have := hrom.lenLt; have hmb : maxByteLen = 2 ^ 31 := rfl
+            have := hrom.lenLt; have hmb : maxByteLen = 2 ^ 34 := rfl
             simp only [L.Mem.src8, List.size_toArray]
             exact u64_ofNat_toNat_of_lt (by omega)
         -- Bounds checks: vi ≤ ve and ve ≤ cap

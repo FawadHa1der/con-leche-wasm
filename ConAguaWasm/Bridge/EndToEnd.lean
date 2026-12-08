@@ -265,7 +265,7 @@ private theorem abiFuel_le : L.abiFuel ≤ 2 ^ 62 := by decide
 private theorem inputsOK_of_maxByteLen {b pb : ByteArray}
     (h64 : System.Platform.numBits = 64) (hb : b.size ≤ maxByteLen) (hpb : pb.size ≤ maxByteLen) :
     L.Checker.InputsOK b pb (fun _ => capWords) := by
-  have hmb : maxByteLen = 2 ^ 31 := rfl
+  have hmb : maxByteLen = 2 ^ 34 := rfl
   exact ⟨h64, by omega, by omega, fun _ => show capWords < 2 ^ 64 by decide⟩
 
 private theorem phaseBS_seqMem0_eq (m₁ : L.Mem) (w lo hi : L.Word) :
@@ -444,8 +444,8 @@ theorem checkerWasm_compare_accepts {bC bS pb : ByteArray}
       oracle fuel bC bS pb st0 st1 st2 st3 st' acceptWord hinst hloadC hloadS hloadPb hcall
   obtain ⟨rs4, m4, rs5, m5, rs6, m6, rs8, m8, rs9, m9,
     h4, hge4, h5, hge5, h6, hge6, h8, hacc8, h9, hres9⟩ := hok hst0
-  have hmb : maxByteLen = 2 ^ 31 := rfl
-  have hcw : capWords = 2 ^ 28 := rfl
+  have hmb : maxByteLen = 2 ^ 34 := rfl
+  have hcw : capWords = 2 ^ 31 := rfl
   have hsz : CmpSzOk (fun _ => capWords) := CmpSzOk.const (by omega)
   have hFront : CmpFront45 (fun _ => capWords) L.Checker.checkerProg L.Arena.MODE bC bS pb rs5 m5 := by
     refine ⟨by omega, by omega, by omega, rs4, m4, liftRunOk h4, ?_, liftRunOk h5, ?_⟩
@@ -503,8 +503,8 @@ theorem checkerWasm_compare_verdict {bC bS pb : ByteArray} {k : L.Word}
     evalCall_caStartC checkerProgI_wasmWf checkerDriverCfg_wf checkerTab_nres_pos
       oracle fuel bC bS pb st0 st1 st2 st3 st' k hinst hloadC hloadS hloadPb hcall
   obtain ⟨_, hcases⟩ := hab hst2
-  have hmb : maxByteLen = 2 ^ 31 := rfl
-  have hcw : capWords = 2 ^ 28 := rfl
+  have hmb : maxByteLen = 2 ^ 34 := rfl
+  have hcw : capWords = 2 ^ 31 := rfl
   have hsz : CmpSzOk (fun _ => capWords) := CmpSzOk.const (by omega)
   have hErrS : CmpErrS (fun _ => capWords) L.Checker.checkerProg L.Arena.MODE L.Arena.PLO L.Arena.PHI
       L.Arena.OUT L.Arena.HDRF L.Arena.CTLF L.Arena.hdrHw bC bS pb k := by
@@ -544,7 +544,7 @@ private theorem phaseA_buf_props {b pb : ByteArray}
     (∀ i (hi : i < B.size), Wasm.readU64LE bufBytes.data (8 * i) = some B[i]) := by
   intro B
   have hin := inputsOK_of_maxByteLen h64 hb hpb
-  have hcw : capWords = 2 ^ 28 := rfl
+  have hcw : capWords = 2 ^ 31 := rfl
   have hr : rs₁.headD 0 ≠ 1 := fun e => by rw [e] at hge; simp [highBit] at hge
   obtain ⟨PA, m₇, m, _, hok, hm₁, _⟩ :=
     L.Checker.checkA_run b pb (fun _ => capWords) hin 1 (Or.inl rfl) L.abiFuel abiFuel_lt rs₁ m₁ h1 hr

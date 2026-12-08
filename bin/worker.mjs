@@ -9,13 +9,24 @@ import { parentPort, workerData } from 'node:worker_threads';
 const PAGE_SIZE = 65536;
 const ACCEPT = 0x414343455054n;
 const HIGH_BIT = 1n << 63n;
-const CAP_WORDS = 1n << 28n;
+const CAP_WORDS = 1n << 31n;
+
+function growMem(mem, delta) {
+  try {
+    return mem.grow(BigInt(delta));
+  } catch (err) {
+    if (err instanceof TypeError) {
+      return mem.grow(delta);
+    }
+    throw err;
+  }
+}
 
 function loadHostBytes(mem, bytes) {
   const needPages = Math.ceil(bytes.byteLength / PAGE_SIZE);
   const curPages = mem.buffer.byteLength / PAGE_SIZE;
   if (needPages > curPages) {
-    mem.grow(needPages - curPages);
+    growMem(mem, needPages - curPages);
   }
   new Uint8Array(mem.buffer, 0, bytes.byteLength).set(bytes);
 }

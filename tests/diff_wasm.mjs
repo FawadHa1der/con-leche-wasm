@@ -9,7 +9,45 @@ if (!WebAssembly.validate(bytes)) {
   console.error('FAIL: WebAssembly.validate rejected module!');
   process.exit(1);
 }
-console.log(`V8 WebAssembly.validate: OK (${bytes.length} bytes)`);
+
+// Verify every memory in Section 0x05 uses Wasm64 memory64 limits (flags 0x04/0x05)
+{
+  const readULEB = (buf, pos) => {
+    let val = 0n, shift = 0n;
+    while (true) {
+      const b = buf[pos++];
+      val |= BigInt(b & 0x7f) << shift;
+      if ((b & 0x80) === 0) return [val, pos];
+      shift += 7n;
+    }
+  };
+  let pos = 8, memCount = 0;
+  while (pos < bytes.length) {
+    const id = bytes[pos++];
+    const [len, next] = readULEB(bytes, pos);
+    if (id === 0x05) {
+      let p = next;
+      const [cnt, p1] = readULEB(bytes, p);
+      memCount = Number(cnt);
+      p = p1;
+      for (let i = 0; i < memCount; i++) {
+        const flags = bytes[p++];
+        if (flags !== 0x04 && flags !== 0x05) {
+          console.error(`FAIL: memory ${i} has non-memory64 flags 0x${flags.toString(16)}`);
+          process.exit(1);
+        }
+        [, p] = readULEB(bytes, p);
+        if (flags === 0x05) [, p] = readULEB(bytes, p);
+      }
+    }
+    pos = next + Number(len);
+  }
+  if (memCount === 0) {
+    console.error('FAIL: no memories found in Section 0x05');
+    process.exit(1);
+  }
+  console.log(`V8 WebAssembly.validate: OK (${bytes.length} bytes, ${memCount}/${memCount} memory64 memories)`);
+}
 
 const mod = new WebAssembly.Module(bytes);
 const cases = JSON.parse(fs.readFileSync(jsonPath, 'utf8'));

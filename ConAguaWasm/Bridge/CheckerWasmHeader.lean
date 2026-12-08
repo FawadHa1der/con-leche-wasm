@@ -33,7 +33,7 @@ theorem checkerTab_rom_isEmpty : L.Checker.checkerTab.rom.isEmpty = false := by
 set_option maxRecDepth 400000 in
 theorem checkerWasm_hdr_eq :
     wasmHdrFromParts L.Checker.checkerTab checkerLayout checkerDriverConfig
-      checkerCheckIdx checkerParamArity 1041291 = checkerWasm.hdr := by
+      checkerCheckIdx checkerParamArity 1038419 = checkerWasm.hdr := by
   decide +kernel
 
 set_option maxRecDepth 400000 in

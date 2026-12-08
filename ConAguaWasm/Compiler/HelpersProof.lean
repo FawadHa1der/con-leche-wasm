@@ -428,15 +428,13 @@ theorem evalCall_fnLdRom {tab : L.Tab} {Lyt : WasmLayout} {mod : Module}
     by_cases hlt : idx.toNat < tab.rom.length
     · have hge : ¬ (UInt64.ofNat Lyt.romLen ≤ idx) := by
         intro hle; have := UInt64.le_iff_toNat_le.mp hle; omega
-      have hidx32 : idx.toUInt32.toNat = idx.toNat :=
-        u64_toUInt32_toNat_of_lt (by have := hr.lenLt; simp only [maxByteLen] at this; omega)
       have hfit : idx.toNat < mem.data.size := Nat.lt_of_lt_of_le hlt hr.fit
-      have hread : readU8 mem.data (idx.toUInt32.toNat + 0) = some tab.rom[idx.toNat] := by
-        simp only [readU8, Nat.add_zero, hidx32, hfit, ↓reduceDIte, hr.bytes idx.toNat hlt]
+      have hread : readU8 mem.data (idx.toNat + 0) = some tab.rom[idx.toNat] := by
+        simp only [readU8, Nat.add_zero, hfit, ↓reduceDIte, hr.bytes idx.toNat hlt]
       right; right; refine ⟨hlt, ?_⟩
       simp only [hge, decide_false, boolToI32_false, bne_self_eq_false, Bool.false_eq_true,
         ↓reduceIte, BlockType.results, List.length_nil, List.reverse_nil, valsMatchTypes,
-        Bool.and_self, List.nil_append, toArray_getElem?_zero, hmem, hread,
+        Bool.and_self, List.nil_append, toArray_getElem?_zero, hmem, hr.is64, memAddrNat, hread,
         List.length_singleton, List.reverse_cons, Val.ty, beq_self_eq_true]
     · have hge : UInt64.ofNat Lyt.romLen ≤ idx := by
         rw [UInt64.le_iff_toNat_le, hlen64]; omega
@@ -469,19 +467,17 @@ theorem evalCall_fnLdRom8x8 {tab : L.Tab} {Lyt : WasmLayout} {mod : Module}
       by_cases hok : idx.toNat + 8 ≤ tab.rom.length
       · have hngt : ¬ (UInt64.ofNat (Lyt.romLen - 8) < idx) := by
           intro hlt'; have := UInt64.lt_iff_toNat_lt.mp hlt'; omega
-        have hidx32 : idx.toUInt32.toNat = idx.toNat :=
-          u64_toUInt32_toNat_of_lt (by have := hr.lenLt; simp only [maxByteLen] at this; omega)
         have hfit8 : idx.toNat + 8 ≤ mem.data.size := by have := hr.fit; omega
-        have hread : readU64LE mem.data (idx.toUInt32.toNat + 0) =
+        have hread : readU64LE mem.data (idx.toNat + 0) =
             some (L.le64 tab.rom.toArray idx.toNat) := by
-          rw [Nat.add_zero, hidx32, ← readU64LE_eq_le64 (by simp [hok])]
+          rw [Nat.add_zero, ← readU64LE_eq_le64 (by simp [hok])]
           apply readU64LE_congr hfit8 (by simp [hok])
           intro k hk
           exact hr.bytes (idx.toNat + k) (by omega)
         right; right; refine ⟨hok, ?_⟩
         simp only [hngt, decide_false, boolToI32_false, bne_self_eq_false, Bool.false_eq_true,
           ↓reduceIte, BlockType.results, List.length_nil, List.reverse_nil, valsMatchTypes,
-          Bool.and_self, List.nil_append, toArray_getElem?_zero, hmem, hread,
+          Bool.and_self, List.nil_append, toArray_getElem?_zero, hmem, hr.is64, memAddrNat, hread,
           List.length_singleton, List.reverse_cons, Val.ty, beq_self_eq_true]
       · have hgt : UInt64.ofNat (Lyt.romLen - 8) < idx := by
           rw [UInt64.lt_iff_toNat_lt, hsub64]; omega
@@ -654,15 +650,13 @@ theorem evalCall_fnLd8 {tab : L.Tab} {Lyt : WasmLayout} {mod : Module} {frozenRO
       stepInstrs, stepInstr, toArray_getElem?_zero, hglen]
     by_cases hlt : idx.toNat < (m.arr8 a).size
     · have hge : ¬ (len ≤ idx) := by intro h; have := UInt64.le_iff_toNat_le.mp h; omega
-      have hidx32 : idx.toUInt32.toNat = idx.toNat :=
-        u64_toUInt32_toNat_of_lt (by have := ha8.lenLt; simp only [maxByteLen] at this; omega)
       have hfit : idx.toNat < mem.data.size := Nat.lt_of_lt_of_le hlt ha8.fit
-      have hread : readU8 mem.data (idx.toUInt32.toNat + 0) = some (m.arr8 a)[idx.toNat] := by
-        simp only [readU8, Nat.add_zero, hidx32, hfit, ↓reduceDIte, ha8.bytes idx.toNat hlt]
+      have hread : readU8 mem.data (idx.toNat + 0) = some (m.arr8 a)[idx.toNat] := by
+        simp only [readU8, Nat.add_zero, hfit, ↓reduceDIte, ha8.bytes idx.toNat hlt]
       right; right; refine ⟨hlt, ?_⟩
       simp only [hge, decide_false, boolToI32_false, bne_self_eq_false, Bool.false_eq_true,
         ↓reduceIte, BlockType.results, List.length_nil, List.reverse_nil, valsMatchTypes,
-        Bool.and_self, List.nil_append, toArray_getElem?_zero, hmem, hread,
+        Bool.and_self, List.nil_append, toArray_getElem?_zero, hmem, ha8.is64, memAddrNat, hread,
         List.length_singleton, List.reverse_cons, Val.ty, beq_self_eq_true]
     · have hge : len ≤ idx := by rw [UInt64.le_iff_toNat_le, hlen64]; omega
       right; left
@@ -698,23 +692,21 @@ theorem evalCall_fnSt8 {tab : L.Tab} {Lyt : WasmLayout} {mod : Module} {frozenRO
       stepInstrs, stepInstr, toArray_getElem?_zero, hglen]
     by_cases hlt : idx.toNat < (m.arr8 a).size
     · have hge : ¬ (len ≤ idx) := by intro h; have := UInt64.le_iff_toNat_le.mp h; omega
-      have hidx32 : idx.toUInt32.toNat = idx.toNat :=
-        u64_toUInt32_toNat_of_lt (by have := ha8.lenLt; simp only [maxByteLen] at this; omega)
       have hfit : idx.toNat < mem.data.size := Nat.lt_of_lt_of_le hlt ha8.fit
       have hmIdxLt : Lyt.memByte (tab.pos8 a) < st.mems.size := by
         rw [hrel.memsSize]; simp only [WasmLayout.memByte, WasmLayout.totalMems]; omega
       have hmemGet : st.mems[Lyt.memByte (tab.pos8 a)]'hmIdxLt = mem := by
         rw [Array.getElem?_eq_getElem hmIdxLt] at hmem; exact Option.some.inj hmem
-      have hwrite : writeU8 mem.data (idx.toUInt32.toNat + 0) val.toUInt8 =
+      have hwrite : writeU8 mem.data (idx.toNat + 0) val.toUInt8 =
           some (mem.data.set idx.toNat val.toUInt8 hfit) := by
-        simp only [writeU8, Nat.add_zero, hidx32, hfit, ↓reduceDIte]
+        simp only [writeU8, Nat.add_zero, hfit, ↓reduceDIte]
       let mem' : MemInst := { mem with data := mem.data.set idx.toNat val.toUInt8 hfit }
       let st' : Store := { st with mems := st.mems.set (Lyt.memByte (tab.pos8 a)) mem' hmIdxLt }
       right; right; refine ⟨st', ?_, hlt, ?_, ?_, rfl⟩
       · simp only [hge, decide_false, boolToI32_false, bne_self_eq_false, Bool.false_eq_true,
           ↓reduceIte, BlockType.results, List.length_nil, List.reverse_nil, valsMatchTypes,
           beq_self_eq_true, Bool.and_true, List.nil_append, toArray_getElem?_zero,
-          toArray_getElem?_succ, hmIdxLt, ↓reduceDIte, hmemGet, hwrite, st', mem']
+          toArray_getElem?_succ, hmIdxLt, ↓reduceDIte, hmemGet, ha8.is64, memAddrNat, hwrite, st', mem']
       · refine ⟨by simp [st', hrel.memsSize], hrel.globsSize, hrel.statusVal, hrel.frozenROVal,
           hrel.errcodeTy, hrel.fuelTy, hrel.resTy, hrel.globsRel, ?_, ?_, ?_, hrel.extraGlobsTy⟩
         · intro a' ha'
@@ -729,6 +721,7 @@ theorem evalCall_fnSt8 {tab : L.Tab} {Lyt : WasmLayout} {mod : Module} {frozenRO
                   Array.getElem_set_self]
             · refine ⟨⟨by dsimp only [mem']; rw [Array.size_set]; exact ha8.memWf.1,
                   ha8.memWf.2.1, ha8.memWf.2.2⟩,
+                ha8.is64,
                 by rw [hset8, Array.size_set]; exact ha8.lenLt,
                 by rw [hset8, Array.size_set]; exact ha8.lenEq,
                 by rw [hset8, Array.size_set]; dsimp only [mem']; rw [Array.size_set]; exact ha8.fit, ?_⟩
@@ -809,19 +802,17 @@ theorem evalCall_fnLd8x8 {tab : L.Tab} {Lyt : WasmLayout} {mod : Module} {frozen
         beq_self_eq_true, Bool.and_true, List.nil_append, toArray_getElem?_zero, hglen]
       by_cases hok : idx.toNat + 8 ≤ (m.arr8 a).size
       · have hngt : ¬ (len - 8 < idx) := by intro h; have := UInt64.lt_iff_toNat_lt.mp h; omega
-        have hidx32 : idx.toUInt32.toNat = idx.toNat :=
-          u64_toUInt32_toNat_of_lt (by have := ha8.lenLt; simp only [maxByteLen] at this; omega)
         have hfit8 : idx.toNat + 8 ≤ mem.data.size := by have := ha8.fit; omega
-        have hread : readU64LE mem.data (idx.toUInt32.toNat + 0) =
+        have hread : readU64LE mem.data (idx.toNat + 0) =
             some (L.le64 (m.arr8 a) idx.toNat) := by
-          rw [Nat.add_zero, hidx32, ← readU64LE_eq_le64 hok]
+          rw [Nat.add_zero, ← readU64LE_eq_le64 hok]
           apply readU64LE_congr hfit8 hok
           intro k hk
           exact ha8.bytes (idx.toNat + k) (by omega)
         right; right; refine ⟨hok, ?_⟩
         simp only [hngt, decide_false, boolToI32_false, bne_self_eq_false, Bool.false_eq_true,
           ↓reduceIte, List.length_nil, List.reverse_nil, valsMatchTypes, beq_self_eq_true,
-          Bool.and_self, List.nil_append, toArray_getElem?_zero, hmem, hread,
+          Bool.and_self, List.nil_append, toArray_getElem?_zero, hmem, ha8.is64, memAddrNat, hread,
           List.length_singleton, List.reverse_cons, Val.ty]
       · have hgt : len - 8 < idx := by rw [UInt64.lt_iff_toNat_lt, hsub]; omega
         right; left
@@ -854,10 +845,10 @@ theorem tier1Idx_wordIdx {tab : L.Tab} {Lyt : WasmLayout} {mod : Module}
   simp only [hlt, ↓reduceIte]
   omega
 
-theorem u64_shl13_u32 {pages : Nat} (hp : pages ≤ capPages) :
-    ((UInt32.ofNat pages).toUInt64 <<< 13).toNat = pages * 8192 := by
-  have hcap : capPages = 32768 := rfl
-  rw [UInt64.toNat_shiftLeft, u32_toUInt64_toNat, u32_ofNat_toNat_of_lt (by omega),
+theorem u64_shl13_pages {pages : Nat} (hp : pages ≤ capPages) :
+    (UInt64.ofNat pages <<< 13).toNat = pages * 8192 := by
+  have hcap : capPages = 262144 := rfl
+  rw [UInt64.toNat_shiftLeft, u64_ofNat_toNat_of_lt (by omega),
       show (13 : UInt64).toNat % 64 = 13 by decide, Nat.shiftLeft_eq]
   exact Nat.mod_eq_of_lt (by omega)
 
@@ -872,21 +863,17 @@ theorem u64_shr1 {x : UInt64} : (x >>> 1).toNat = x.toNat / 2 := by
 theorem u64_div2_toNat (x : UInt64) : (x / 2).toNat = x.toNat / 2 := by
   rw [UInt64.toNat_div]; rfl
 
-theorem u64_shl3_u32 {x : UInt64} (hx : x.toNat < capWords) :
-    (x <<< 3).toUInt32.toNat = 8 * x.toNat := by
-  have hcap : capWords = 2 ^ 28 := rfl
-  have h1 : (x <<< 3).toNat = 8 * x.toNat := by
-    rw [UInt64.toNat_shiftLeft, show (3 : UInt64).toNat % 64 = 3 by decide, Nat.shiftLeft_eq]
-    rw [Nat.mod_eq_of_lt (by omega)]; omega
-  rw [u64_toUInt32_toNat_of_lt (by omega), h1]
+theorem u64_shl3 {x : UInt64} (hx : x.toNat < capWords) :
+    (x <<< 3).toNat = 8 * x.toNat := by
+  have hcap : capWords = 2 ^ 31 := rfl
+  rw [UInt64.toNat_shiftLeft, show (3 : UInt64).toNat % 64 = 3 by decide, Nat.shiftLeft_eq]
+  rw [Nat.mod_eq_of_lt (by omega)]; omega
 
-theorem u64_shl2_u32 {x : UInt64} (hx : x.toNat / 2 < capWords) :
-    (x <<< 2).toUInt32.toNat = 4 * x.toNat := by
-  have hcap : capWords = 2 ^ 28 := rfl
-  have h1 : (x <<< 2).toNat = 4 * x.toNat := by
-    rw [UInt64.toNat_shiftLeft, show (2 : UInt64).toNat % 64 = 2 by decide, Nat.shiftLeft_eq]
-    rw [Nat.mod_eq_of_lt (by omega)]; omega
-  rw [u64_toUInt32_toNat_of_lt (by omega), h1]
+theorem u64_shl2 {x : UInt64} (hx : x.toNat / 2 < capWords) :
+    (x <<< 2).toNat = 4 * x.toNat := by
+  have hcap : capWords = 2 ^ 31 := rfl
+  rw [UInt64.toNat_shiftLeft, show (2 : UInt64).toNat % 64 = 2 by decide, Nat.shiftLeft_eq]
+  rw [Nat.mod_eq_of_lt (by omega)]; omega
 
 theorem stepInstrs_frozenGuard {tab : L.Tab} {Lyt : WasmLayout} {mod : Module} {frozenRO : Bool}
     {m : L.Mem} {st : Store} (hrel : MemRel tab Lyt frozenRO m st)
@@ -1003,22 +990,22 @@ private theorem stepInstr_if_empty_true (mod : Module) (oracle : GrowOracle) kLo
   | trap => rfl
   | exhausted => rfl
 
-private theorem u32_sub_toNat_of_le {a b : Nat} (hba : b ≤ a) (ha : a < 2 ^ 32) :
-    (UInt32.ofNat a - UInt32.ofNat b).toNat = a - b := by
-  have hle : UInt32.ofNat b ≤ UInt32.ofNat a := by
-    rw [UInt32.le_iff_toNat_le, u32_ofNat_toNat_of_lt (by omega), u32_ofNat_toNat_of_lt ha]
+private theorem u64_sub_ofNat_toNat_of_le {a b : Nat} (hba : b ≤ a) (ha : a < 2 ^ 64) :
+    (UInt64.ofNat a - UInt64.ofNat b).toNat = a - b := by
+  have hle : UInt64.ofNat b ≤ UInt64.ofNat a := by
+    rw [UInt64.le_iff_toNat_le, u64_ofNat_toNat_of_lt (by omega), u64_ofNat_toNat_of_lt ha]
     exact hba
-  rw [UInt32.toNat_sub_of_le _ _ hle, u32_ofNat_toNat_of_lt ha, u32_ofNat_toNat_of_lt (by omega)]
+  rw [UInt64.toNat_sub_of_le _ _ hle, u64_ofNat_toNat_of_lt ha, u64_ofNat_toNat_of_lt (by omega)]
 
-/-- Soundness of `emitGrowToWord` for ALL non-deterministic `GrowOracle`s. -/
+/-- Soundness of `emitGrowToWord` (`memory64`) for ALL non-deterministic `GrowOracle`s. -/
 theorem stepInstrs_emitGrowToWord (mod : Module) (oracle : GrowOracle) kLoop kCall fnRet lbls
     (memIdx wordIdxLoc curLoc needLoc wantLoc : Nat)
     (arr : Array L.Word) (len idx : UInt64) (mem : MemInst) (locs : Array Val) (st : Store)
     (hmem : st.mems[memIdx]? = some mem) (harr : Arr64Rel arr len mem)
     (hword : locs[wordIdxLoc]? = some (.i64 idx))
-    (hcur : locs[curLoc]? = some (.i32 (UInt32.ofNat mem.pages)))
-    (hneed : ∃ v, locs[needLoc]? = some (.i32 v))
-    (hwant : ∃ v, locs[wantLoc]? = some (.i32 v))
+    (hcur : locs[curLoc]? = some (.i64 (UInt64.ofNat mem.pages)))
+    (hneed : ∃ v, locs[needLoc]? = some (.i64 v))
+    (hwant : ∃ v, locs[wantLoc]? = some (.i64 v))
     (_hNW : needLoc ≠ wordIdxLoc) (hNC : needLoc ≠ curLoc)
     (_hWW : wantLoc ≠ wordIdxLoc) (hWC : wantLoc ≠ curLoc) (hWN : wantLoc ≠ needLoc)
     (hidxLt : idx.toNat < capWords) (hge : mem.pages * 8192 ≤ idx.toNat) :
@@ -1034,27 +1021,27 @@ theorem stepInstrs_emitGrowToWord (mod : Module) (oracle : GrowOracle) kLoop kCa
       idx.toNat < mem'.pages * 8192 ∧
       (∀ k, k ≠ needLoc → k ≠ wantLoc → locs'[k]? = locs[k]?) := by
   have ⟨hmLt, hmemGet⟩ := Array.getElem?_eq_some_iff.mp hmem
-  have hcapP : capPages = 32768 := rfl
-  have hcapW : capWords = 2 ^ 28 := rfl
+  have hcapP : capPages = 262144 := rfl
+  have hcapW : capWords = 2 ^ 31 := rfl
   let need : Nat := idx.toNat / 8192 + 1
   have hneed_lt : need ≤ capPages := by omega
   have hcur_lt_need : mem.pages < need := by omega
   have hidx_lt_need : idx.toNat < need * 8192 := by omega
   -- Split emitGrowToWord into 5 sub-lists
-  let p1 : List Instr := [.local_get wordIdxLoc, .i64_const 13, .i64_shr_u, .i32_wrap_i64,
-    .i32_const 1, .i32_add, .local_set needLoc]
-  let p2 : List Instr := [.local_get curLoc, .local_get curLoc, .i32_const 256, .i32_lt_u,
-    .if_ (.val .i32) [.local_get curLoc] [.i32_const 256], .i32_add, .local_set wantLoc]
-  let p3 : List Instr := [.local_get wantLoc, .i32_const (UInt32.ofNat capPages), .i32_gt_u,
-    .if_ .empty [.i32_const (UInt32.ofNat capPages), .local_set wantLoc] []]
-  let p4 : List Instr := [.local_get wantLoc, .local_get needLoc, .i32_lt_u,
+  let p1 : List Instr := [.local_get wordIdxLoc, .i64_const 13, .i64_shr_u,
+    .i64_const 1, .i64_add, .local_set needLoc]
+  let p2 : List Instr := [.local_get curLoc, .local_get curLoc, .i64_const 256, .i64_lt_u,
+    .if_ (.val .i64) [.local_get curLoc] [.i64_const 256], .i64_add, .local_set wantLoc]
+  let p3 : List Instr := [.local_get wantLoc, .i64_const (UInt64.ofNat capPages), .i64_gt_u,
+    .if_ .empty [.i64_const (UInt64.ofNat capPages), .local_set wantLoc] []]
+  let p4 : List Instr := [.local_get wantLoc, .local_get needLoc, .i64_lt_u,
     .if_ .empty [.local_get needLoc, .local_set wantLoc] []]
   let p5 : List Instr := [
-    .local_get wantLoc, .local_get curLoc, .i32_sub, .memory_grow memIdx,
-    .i32_const 0xFFFFFFFF, .i32_eq,
+    .local_get wantLoc, .local_get curLoc, .i64_sub, .memory_grow memIdx,
+    .i64_const 0xFFFFFFFFFFFFFFFF, .i64_eq,
     .if_ .empty [
-      .local_get needLoc, .local_get curLoc, .i32_sub, .memory_grow memIdx,
-      .i32_const 0xFFFFFFFF, .i32_eq, .if_ .empty [.unreachable] []
+      .local_get needLoc, .local_get curLoc, .i64_sub, .memory_grow memIdx,
+      .i64_const 0xFFFFFFFFFFFFFFFF, .i64_eq, .if_ .empty [.unreachable] []
     ] []]
   have hsplit : WasmLayout.emitGrowToWord memIdx wordIdxLoc curLoc needLoc wantLoc =
       p1 ++ (p2 ++ (p3 ++ (p4 ++ p5))) := rfl
@@ -1062,49 +1049,48 @@ theorem stepInstrs_emitGrowToWord (mod : Module) (oracle : GrowOracle) kLoop kCa
   -- Step 1: set needLoc := need
   obtain ⟨vn0, hneed0⟩ := hneed
   have ⟨hnLt, hneedGet⟩ := Array.getElem?_eq_some_iff.mp hneed0
-  have hneedVal : (idx >>> 13).toUInt32 + 1 = UInt32.ofNat need := by
-    apply UInt32.toNat_inj.mp
-    rw [UInt32.toNat_add, u64_toUInt32_toNat_of_lt (by rw [u64_shr13]; omega),
-        u64_shr13, show (1 : UInt32).toNat = 1 by decide,
-        Nat.mod_eq_of_lt (by omega), u32_ofNat_toNat_of_lt (by omega)]
-  let locs1 := locs.set needLoc (.i32 (UInt32.ofNat need)) hnLt
+  have hneedVal : (idx >>> 13) + 1 = UInt64.ofNat need := by
+    apply UInt64.toNat_inj.mp
+    rw [UInt64.toNat_add, u64_shr13, show (1 : UInt64).toNat = 1 by decide,
+        Nat.mod_eq_of_lt (by omega), u64_ofNat_toNat_of_lt (by omega)]
+  let locs1 := locs.set needLoc (.i64 (UInt64.ofNat need)) hnLt
   have hp1 : stepInstrs mod oracle kLoop kCall fnRet lbls p1 [] locs st = .normal [] locs1 st := by
     simp only [p1, stepInstrs, stepInstr, hword, hneedVal, hnLt, ↓reduceDIte, hneedGet,
       Val.ty, beq_self_eq_true, ↓reduceIte, locs1]
   rw [stepInstrs_append, hp1]; dsimp only []
-  have hcur1 : locs1[curLoc]? = some (.i32 (UInt32.ofNat mem.pages)) := by
+  have hcur1 : locs1[curLoc]? = some (.i64 (UInt64.ofNat mem.pages)) := by
     rw [Array.getElem?_set_ne hnLt hNC]; exact hcur
-  have hneed1 : locs1[needLoc]? = some (.i32 (UInt32.ofNat need)) := by
+  have hneed1 : locs1[needLoc]? = some (.i64 (UInt64.ofNat need)) := by
     rw [Array.getElem?_eq_getElem (by rw [Array.size_set]; exact hnLt), Array.getElem_set_self]
   obtain ⟨vw0, hwant0⟩ := hwant
-  have hwant1 : locs1[wantLoc]? = some (.i32 vw0) := by
+  have hwant1 : locs1[wantLoc]? = some (.i64 vw0) := by
     rw [Array.getElem?_set_ne hnLt (Ne.symm hWN)]; exact hwant0
   have ⟨hwLt1, hwantGet1⟩ := Array.getElem?_eq_some_iff.mp hwant1
   -- Step 2: set wantLoc := cur + min cur 256
   have hpagesLe : mem.pages ≤ capPages := harr.pagesLe
-  have hpagesLt : mem.pages < 2 ^ 32 := by omega
+  have hpagesLt : mem.pages < 2 ^ 64 := by omega
   let want1 : Nat := mem.pages + (if mem.pages < 256 then mem.pages else 256)
-  have hwant1_lt : want1 < 2 ^ 32 := by
+  have hwant1_lt : want1 < 2 ^ 64 := by
     dsimp only [want1]; split <;> omega
-  have hcur256 : decide (UInt32.ofNat mem.pages < 256) = decide (mem.pages < 256) := by
-    simp only [UInt32.lt_iff_toNat_lt, u32_ofNat_toNat_of_lt hpagesLt,
-      show (256 : UInt32).toNat = 256 by decide]
+  have hcur256 : decide (UInt64.ofNat mem.pages < 256) = decide (mem.pages < 256) := by
+    simp only [UInt64.lt_iff_toNat_lt, u64_ofNat_toNat_of_lt hpagesLt,
+      show (256 : UInt64).toNat = 256 by decide]
   have hadd1_lo : mem.pages < 256 →
-      UInt32.ofNat mem.pages + UInt32.ofNat mem.pages = UInt32.ofNat want1 := by
+      UInt64.ofNat mem.pages + UInt64.ofNat mem.pages = UInt64.ofNat want1 := by
     intro h256
-    apply UInt32.toNat_inj.mp
-    rw [UInt32.toNat_add, u32_ofNat_toNat_of_lt hpagesLt, u32_ofNat_toNat_of_lt hwant1_lt]
+    apply UInt64.toNat_inj.mp
+    rw [UInt64.toNat_add, u64_ofNat_toNat_of_lt hpagesLt, u64_ofNat_toNat_of_lt hwant1_lt]
     simp only [want1, h256, ↓reduceIte]
     exact Nat.mod_eq_of_lt (by omega)
   have hadd1_hi : ¬ mem.pages < 256 →
-      UInt32.ofNat mem.pages + 256 = UInt32.ofNat want1 := by
+      UInt64.ofNat mem.pages + 256 = UInt64.ofNat want1 := by
     intro h256
-    apply UInt32.toNat_inj.mp
-    rw [UInt32.toNat_add, u32_ofNat_toNat_of_lt hpagesLt, u32_ofNat_toNat_of_lt hwant1_lt,
-        show (256 : UInt32).toNat = 256 by decide]
+    apply UInt64.toNat_inj.mp
+    rw [UInt64.toNat_add, u64_ofNat_toNat_of_lt hpagesLt, u64_ofNat_toNat_of_lt hwant1_lt,
+        show (256 : UInt64).toNat = 256 by decide]
     simp only [want1, h256, ↓reduceIte]
     exact Nat.mod_eq_of_lt (by omega)
-  let locs2 := locs1.set wantLoc (.i32 (UInt32.ofNat want1)) hwLt1
+  let locs2 := locs1.set wantLoc (.i64 (UInt64.ofNat want1)) hwLt1
   have hp2 : stepInstrs mod oracle kLoop kCall fnRet lbls p2 [] locs1 st = .normal [] locs2 st := by
     simp only [p2, stepInstrs, stepInstr, hcur1, hcur256]
     by_cases h256 : mem.pages < 256
@@ -1117,29 +1103,29 @@ theorem stepInstrs_emitGrowToWord (mod : Module) (oracle : GrowOracle) kLoop kCa
         List.reverse_nil, List.nil_append, List.cons_append, valsMatchTypes, Val.ty,
         beq_self_eq_true, Bool.and_self, hadd1_hi h256, hwLt1, ↓reduceDIte, hwantGet1, locs2]
   rw [stepInstrs_append, hp2]; dsimp only []
-  have hcur2 : locs2[curLoc]? = some (.i32 (UInt32.ofNat mem.pages)) := by
+  have hcur2 : locs2[curLoc]? = some (.i64 (UInt64.ofNat mem.pages)) := by
     rw [Array.getElem?_set_ne hwLt1 hWC]; exact hcur1
-  have hneed2 : locs2[needLoc]? = some (.i32 (UInt32.ofNat need)) := by
+  have hneed2 : locs2[needLoc]? = some (.i64 (UInt64.ofNat need)) := by
     rw [Array.getElem?_set_ne hwLt1 hWN]; exact hneed1
-  have hwant2 : locs2[wantLoc]? = some (.i32 (UInt32.ofNat want1)) := by
+  have hwant2 : locs2[wantLoc]? = some (.i64 (UInt64.ofNat want1)) := by
     rw [Array.getElem?_eq_getElem (by rw [Array.size_set]; exact hwLt1), Array.getElem_set_self]
   -- Step 3: clamp want2 = min want1 capPages
   let want2 : Nat := if capPages < want1 then capPages else want1
   have hwant2_le : want2 ≤ capPages := by dsimp only [want2]; split <;> omega
-  have hcapP_lt : capPages < 2 ^ 32 := by omega
-  have hgtCap : decide (UInt32.ofNat capPages < UInt32.ofNat want1) = decide (capPages < want1) := by
-    simp only [UInt32.lt_iff_toNat_lt, u32_ofNat_toNat_of_lt hcapP_lt,
-      u32_ofNat_toNat_of_lt hwant1_lt]
+  have hcapP_lt : capPages < 2 ^ 64 := by omega
+  have hgtCap : decide (UInt64.ofNat capPages < UInt64.ofNat want1) = decide (capPages < want1) := by
+    simp only [UInt64.lt_iff_toNat_lt, u64_ofNat_toNat_of_lt hcapP_lt,
+      u64_ofNat_toNat_of_lt hwant1_lt]
   have hp3 : ∃ locs3,
       stepInstrs mod oracle kLoop kCall fnRet lbls p3 [] locs2 st = .normal [] locs3 st ∧
-      locs3[curLoc]? = some (.i32 (UInt32.ofNat mem.pages)) ∧
-      locs3[needLoc]? = some (.i32 (UInt32.ofNat need)) ∧
-      locs3[wantLoc]? = some (.i32 (UInt32.ofNat want2)) ∧
+      locs3[curLoc]? = some (.i64 (UInt64.ofNat mem.pages)) ∧
+      locs3[needLoc]? = some (.i64 (UInt64.ofNat need)) ∧
+      locs3[wantLoc]? = some (.i64 (UInt64.ofNat want2)) ∧
       (∀ k, k ≠ needLoc → k ≠ wantLoc → locs3[k]? = locs[k]?) := by
     simp only [p3, stepInstrs, stepInstr, hwant2, hgtCap]
     by_cases hgt : capPages < want1
     · have ⟨hwLt2, hwantGet2⟩ := Array.getElem?_eq_some_iff.mp hwant2
-      refine ⟨locs2.set wantLoc (.i32 (UInt32.ofNat capPages)) hwLt2, ?_, ?_, ?_, ?_, ?_⟩
+      refine ⟨locs2.set wantLoc (.i64 (UInt64.ofNat capPages)) hwLt2, ?_, ?_, ?_, ?_, ?_⟩
       · simp only [hgt, decide_true, boolToI32_true, show ((1 : UInt32) != 0) = true by decide,
           ↓reduceIte, hwLt2, ↓reduceDIte, hwantGet2, Val.ty, beq_self_eq_true,
           BlockType.results, List.length_nil, List.reverse_nil, valsMatchTypes,
@@ -1164,21 +1150,21 @@ theorem stepInstrs_emitGrowToWord (mod : Module) (oracle : GrowOracle) kLoop kCa
   let want3 : Nat := if want2 < need then need else want2
   have hwant3_ge : need ≤ want3 := by dsimp only [want3]; split <;> omega
   have hwant3_le : want3 ≤ capPages := by dsimp only [want3]; split <;> omega
-  have hwant2_lt32 : want2 < 2 ^ 32 := by omega
-  have hneed_lt32 : need < 2 ^ 32 := by omega
-  have hltNeed : decide (UInt32.ofNat want2 < UInt32.ofNat need) = decide (want2 < need) := by
-    simp only [UInt32.lt_iff_toNat_lt, u32_ofNat_toNat_of_lt hwant2_lt32,
-      u32_ofNat_toNat_of_lt hneed_lt32]
+  have hwant2_lt64 : want2 < 2 ^ 64 := by omega
+  have hneed_lt64 : need < 2 ^ 64 := by omega
+  have hltNeed : decide (UInt64.ofNat want2 < UInt64.ofNat need) = decide (want2 < need) := by
+    simp only [UInt64.lt_iff_toNat_lt, u64_ofNat_toNat_of_lt hwant2_lt64,
+      u64_ofNat_toNat_of_lt hneed_lt64]
   have hp4 : ∃ locs4,
       stepInstrs mod oracle kLoop kCall fnRet lbls p4 [] locs3 st = .normal [] locs4 st ∧
-      locs4[curLoc]? = some (.i32 (UInt32.ofNat mem.pages)) ∧
-      locs4[needLoc]? = some (.i32 (UInt32.ofNat need)) ∧
-      locs4[wantLoc]? = some (.i32 (UInt32.ofNat want3)) ∧
+      locs4[curLoc]? = some (.i64 (UInt64.ofNat mem.pages)) ∧
+      locs4[needLoc]? = some (.i64 (UInt64.ofNat need)) ∧
+      locs4[wantLoc]? = some (.i64 (UInt64.ofNat want3)) ∧
       (∀ k, k ≠ needLoc → k ≠ wantLoc → locs4[k]? = locs[k]?) := by
     simp only [p4, stepInstrs, stepInstr, hwant3, hneed3, hltNeed]
     by_cases hlt : want2 < need
     · have ⟨hwLt3, hwantGet3⟩ := Array.getElem?_eq_some_iff.mp hwant3
-      refine ⟨locs3.set wantLoc (.i32 (UInt32.ofNat need)) hwLt3, ?_, ?_, ?_, ?_, ?_⟩
+      refine ⟨locs3.set wantLoc (.i64 (UInt64.ofNat need)) hwLt3, ?_, ?_, ?_, ?_, ?_⟩
       · simp only [hlt, decide_true, boolToI32_true, show ((1 : UInt32) != 0) = true by decide,
           ↓reduceIte, hwLt3, ↓reduceDIte, hwantGet3, Val.ty, beq_self_eq_true,
           BlockType.results, List.length_nil, List.reverse_nil,
@@ -1197,20 +1183,22 @@ theorem stepInstrs_emitGrowToWord (mod : Module) (oracle : GrowOracle) kLoop kCa
   obtain ⟨locs4, hp4_eq, hcur4, hneed4, hwant4, hkeep4⟩ := hp4
   rw [stepInstrs_append, hp4_eq]; dsimp only []
   -- Step 5: amortized memory.grow, fallback minimal memory.grow, else trap
-  have hpages_ne_ff : (UInt32.ofNat mem.pages == 0xFFFFFFFF) = false := by
+  have hpages_ne_ff : (UInt64.ofNat mem.pages == 0xFFFFFFFFFFFFFFFF) = false := by
     rw [beq_eq_false_iff_ne]
     intro heq
-    have := congrArg UInt32.toNat heq
-    rw [u32_ofNat_toNat_of_lt (by omega), show (0xFFFFFFFF : UInt32).toNat = 4294967295 by decide] at this
+    have := congrArg UInt64.toNat heq
+    rw [u64_ofNat_toNat_of_lt (by omega),
+      show (0xFFFFFFFFFFFFFFFF : UInt64).toNat = 18446744073709551615 by decide] at this
     omega
-  have hd1 : (UInt32.ofNat want3 - UInt32.ofNat mem.pages).toNat = want3 - mem.pages :=
-    u32_sub_toNat_of_le (by omega) (by omega)
-  have hd2 : (UInt32.ofNat need - UInt32.ofNat mem.pages).toNat = need - mem.pages :=
-    u32_sub_toNat_of_le (by omega) (by omega)
-  have hlim : mem.max.getD maxPages32 = capPages := by rw [harr.maxEq]; rfl
-  have hmaxP32 : maxPages32 = 65536 := rfl
-  simp only [p5, stepInstrs, stepInstr, hwant4, hcur4, hmLt, ↓reduceDIte, hmemGet, hd1, hlim]
-  have hok1_b : decide (mem.pages + (want3 - mem.pages) ≤ maxPages32) = true ∧
+  have hd1 : (UInt64.ofNat want3 - UInt64.ofNat mem.pages).toNat = want3 - mem.pages :=
+    u64_sub_ofNat_toNat_of_le (by omega) (by omega)
+  have hd2 : (UInt64.ofNat need - UInt64.ofNat mem.pages).toNat = need - mem.pages :=
+    u64_sub_ofNat_toNat_of_le (by omega) (by omega)
+  have hlim : mem.max.getD maxPages64 = capPages := by rw [harr.maxEq]; rfl
+  have hmaxP64 : maxPages64 = 2 ^ 48 := rfl
+  simp only [p5, stepInstrs, stepInstr, hwant4, hcur4, hmLt, ↓reduceDIte, hmemGet, harr.is64,
+    memAddrNat, maxPagesOf, ↓reduceIte, hd1, hlim]
+  have hok1_b : decide (mem.pages + (want3 - mem.pages) ≤ maxPages64) = true ∧
       decide (mem.pages + (want3 - mem.pages) ≤ capPages) = true := by
     exact ⟨decide_eq_true (by omega), decide_eq_true (by omega)⟩
   simp only [hok1_b.1, hok1_b.2, Bool.and_true]
@@ -1223,7 +1211,7 @@ theorem stepInstrs_emitGrowToWord (mod : Module) (oracle : GrowOracle) kLoop kCa
     refine ⟨locs4, mem1, st.growCount + 1, ?_, ?_, ?_, hkeep4⟩
     · simp only [↓reduceIte, hpages_ne_ff, boolToI32_false, bne_self_eq_false, Bool.false_eq_true,
         BlockType.results, List.length_nil, List.reverse_nil, valsMatchTypes, beq_self_eq_true,
-        Bool.and_true, List.nil_append, mem1]
+        Bool.and_true, List.nil_append, mem1, harr.is64]
     · exact Arr64Rel.grow harr (want3 - mem.pages) (by omega)
     · dsimp only [mem1]
       have h1 : mem.pages + (want3 - mem.pages) = want3 :=
@@ -1232,8 +1220,9 @@ theorem stepInstrs_emitGrowToWord (mod : Module) (oracle : GrowOracle) kLoop kCa
       exact Nat.lt_of_lt_of_le hidx_lt_need (Nat.mul_le_mul_right 8192 hwant3_ge)
   | false =>
     simp only [Bool.false_eq_true, ↓reduceIte, beq_self_eq_true, boolToI32_true,
-      show ((1 : UInt32) != 0) = true by decide, hneed4, hcur4, hmLt, ↓reduceDIte, hmemGet, hd2, hlim]
-    have hok2_b : decide (mem.pages + (need - mem.pages) ≤ maxPages32) = true ∧
+      show ((1 : UInt32) != 0) = true by decide, hneed4, hcur4, hmLt, ↓reduceDIte, hmemGet,
+      harr.is64, hd2, hlim]
+    have hok2_b : decide (mem.pages + (need - mem.pages) ≤ maxPages64) = true ∧
         decide (mem.pages + (need - mem.pages) ≤ capPages) = true := by
       exact ⟨decide_eq_true (by omega), decide_eq_true (by omega)⟩
     simp only [hok2_b.1, hok2_b.2, Bool.and_true]
@@ -1246,7 +1235,7 @@ theorem stepInstrs_emitGrowToWord (mod : Module) (oracle : GrowOracle) kLoop kCa
       refine ⟨locs4, mem2, st.growCount + 1 + 1, ?_, ?_, ?_, hkeep4⟩
       · simp only [↓reduceIte, hpages_ne_ff, boolToI32_false, bne_self_eq_false, Bool.false_eq_true,
           BlockType.results, List.length_nil, List.reverse_nil, valsMatchTypes, beq_self_eq_true,
-          Bool.and_true, List.nil_append, mem2]
+          Bool.and_true, List.nil_append, mem2, harr.is64]
       · exact Arr64Rel.grow harr (need - mem.pages) (by omega)
       · dsimp only [mem2]
         rw [Nat.add_sub_of_le (Nat.le_of_lt hcur_lt_need)]
@@ -1275,7 +1264,7 @@ theorem evalCall_fnLd64 {tab : L.Tab} {Lyt : WasmLayout} {mod : Module} {frozenR
     have hmw : Lyt.memWord (wordIdx tab s) = tab.pos64 s := memWord_wordIdx hm hs
     obtain ⟨len, mem, hglen, hmem, ha64⟩ := hrel.arr64Rel s hs
     have hlen64 : len.toNat = (m.arr64 s).size := by
-      have := ha64.lenLt; have hcap : capWords = 2 ^ 28 := rfl
+      have := ha64.lenLt; have hcap : capWords = 2 ^ 31 := rfl
       rw [ha64.lenEq, u64_ofNat_toNat_of_lt (by omega)]
     simp only [evalCall, mod_fnLd64 hm hj, hm.typesEq, WasmLayout.mkFnLd64, hmw,
       typeSection_tyI64ToI64, valsMatchTypes, Val.ty, beq_self_eq_true, Bool.and_self, ↓reduceIte,
@@ -1283,12 +1272,12 @@ theorem evalCall_fnLd64 {tab : L.Tab} {Lyt : WasmLayout} {mod : Module} {frozenR
       stepInstrs, stepInstr, toArray_getElem?_zero, hglen]
     by_cases hlt : idx.toNat < (m.arr64 s).size
     · have hge : ¬ (len ≤ idx) := by intro h; have := UInt64.le_iff_toNat_le.mp h; omega
-      have hshl13 := u64_shl13_u32 ha64.pagesLe
+      have hshl13 := u64_shl13_pages ha64.pagesLe
       simp only [hge, decide_false, boolToI32_false, bne_self_eq_false, Bool.false_eq_true,
         ↓reduceIte, BlockType.results, List.length_nil, List.reverse_nil, valsMatchTypes,
-        beq_self_eq_true, Bool.and_true, List.nil_append, toArray_getElem?_zero, hmem]
+        beq_self_eq_true, Bool.and_true, List.nil_append, toArray_getElem?_zero, hmem, ha64.is64]
       by_cases htail : mem.pages * 8192 ≤ idx.toNat
-      · have hgeP : (UInt32.ofNat mem.pages).toUInt64 <<< 13 ≤ idx := by
+      · have hgeP : UInt64.ofNat mem.pages <<< 13 ≤ idx := by
           rw [UInt64.le_iff_toNat_le, hshl13]; exact htail
         have hz : (m.arr64 s)[idx.toNat] = 0 := ha64.zeroTail idx.toNat hlt htail
         right; right; refine ⟨hlt, ?_⟩
@@ -1297,17 +1286,17 @@ theorem evalCall_fnLd64 {tab : L.Tab} {Lyt : WasmLayout} {mod : Module} {frozenR
           ↓reduceIte, popN, List.length_singleton, Nat.le_refl, List.take_succ_cons, List.take_zero,
           List.drop_succ_cons, List.drop_zero, List.reverse_cons, List.reverse_nil,
           List.nil_append, valsMatchTypes, Val.ty, beq_self_eq_true, Bool.and_self]
-      · have hngeP : ¬ ((UInt32.ofNat mem.pages).toUInt64 <<< 13 ≤ idx) := by
+      · have hngeP : ¬ (UInt64.ofNat mem.pages <<< 13 ≤ idx) := by
           intro h; have := UInt64.le_iff_toNat_le.mp h; omega
         have hidxCap : idx.toNat < capWords := Nat.lt_of_lt_of_le hlt ha64.lenLt
-        have hread : readU64LE mem.data ((idx <<< 3).toUInt32.toNat + 0) =
+        have hread : readU64LE mem.data ((idx <<< 3).toNat + 0) =
             some (m.arr64 s)[idx.toNat] := by
-          rw [Nat.add_zero, u64_shl3_u32 hidxCap]
+          rw [Nat.add_zero, u64_shl3 hidxCap]
           exact ha64.inMem idx.toNat hlt (Nat.lt_of_not_ge htail)
         right; right; refine ⟨hlt, ?_⟩
         simp only [hngeP, decide_false, boolToI32_false, bne_self_eq_false, Bool.false_eq_true,
           ↓reduceIte, List.length_nil, List.reverse_nil, valsMatchTypes, beq_self_eq_true,
-          Bool.and_self, List.nil_append, toArray_getElem?_zero, hmem, hread,
+          Bool.and_self, List.nil_append, toArray_getElem?_zero, hmem, ha64.is64, memAddrNat, hread,
           List.length_singleton, List.reverse_cons, Val.ty]
     · have hge : len ≤ idx := by rw [UInt64.le_iff_toNat_le, hlen64]; omega
       right; left
@@ -1316,11 +1305,11 @@ theorem evalCall_fnLd64 {tab : L.Tab} {Lyt : WasmLayout} {mod : Module} {frozenR
 
 private theorem arr64Rel_set64_write {arr : Array L.Word} {len idx val : UInt64} {mem : MemInst}
     (ha64 : Arr64Rel arr len mem) (hlt : idx.toNat < arr.size) (hinMem : idx.toNat < mem.pages * 8192) :
-    ∃ data', writeU64LE mem.data ((idx <<< 3).toUInt32.toNat + 0) val = some data' ∧
+    ∃ data', writeU64LE mem.data ((idx <<< 3).toNat + 0) val = some data' ∧
       Arr64Rel (arr.set! idx.toNat val) len { mem with data := data' } := by
   have hidxCap : idx.toNat < capWords := Nat.lt_of_lt_of_le hlt ha64.lenLt
-  have haddr : (idx <<< 3).toUInt32.toNat + 0 = 8 * idx.toNat := by
-    rw [Nat.add_zero, u64_shl3_u32 hidxCap]
+  have haddr : (idx <<< 3).toNat + 0 = 8 * idx.toNat := by
+    rw [Nat.add_zero, u64_shl3 hidxCap]
   have hfit8 : 8 * idx.toNat + 8 ≤ mem.data.size := by
     rw [ha64.memWf.1]; simp only [pageSize]; omega
   obtain ⟨data', hw, hsz, hsame, hout⟩ := readU64LE_writeU64LE_same (v := val) hfit8
@@ -1330,7 +1319,7 @@ private theorem arr64Rel_set64_write {arr : Array L.Word} {len idx val : UInt64}
     simp [Array.set!_eq_setIfInBounds, Array.setIfInBounds, hlt]
   rw [hset]
   refine ⟨⟨by dsimp; rw [hsz]; exact ha64.memWf.1, ha64.memWf.2.1, ha64.memWf.2.2⟩,
-    ha64.maxEq, ha64.pagesLe, by rw [Array.size_set]; exact ha64.lenLt,
+    ha64.is64, ha64.maxEq, ha64.pagesLe, by rw [Array.size_set]; exact ha64.lenLt,
     by rw [Array.size_set]; exact ha64.lenEq, ?_, ?_⟩
   · intro i hi hip
     dsimp only at hip
@@ -1372,7 +1361,7 @@ theorem evalCall_fnSt64 {tab : L.Tab} {Lyt : WasmLayout} {mod : Module} {frozenR
     have hmaxp : 2 ≤ Lyt.maxParams := by have := hm.maxParamsGe; omega
     obtain ⟨len, mem, hglen, hmem, ha64⟩ := hrel.arr64Rel s hs
     have hlen64 : len.toNat = (m.arr64 s).size := by
-      have := ha64.lenLt; have hcap : capWords = 2 ^ 28 := rfl
+      have := ha64.lenLt; have hcap : capWords = 2 ^ 31 := rfl
       rw [ha64.lenEq, u64_ofNat_toNat_of_lt (by omega)]
     simp only [evalCall, mod_fnSt64 hm hj, hm.typesEq, WasmLayout.mkFnSt64, hmw,
       typeSection_tyVoid Lyt hmaxp, List.replicate_succ, List.replicate_zero,
@@ -1388,24 +1377,24 @@ theorem evalCall_fnSt64 {tab : L.Tab} {Lyt : WasmLayout} {mod : Module} {frozenR
       dsimp only []; simp only [List.length_nil]
       let kL := evalLoop mod oracle fuel
       let kC := evalCall mod oracle fuel
-      let locs0 : Array Val := #[.i64 idx, .i64 val, .i32 0, .i32 0, .i32 0]
+      let locs0 : Array Val := #[.i64 idx, .i64 val, .i64 0, .i64 0, .i64 0]
       let pChk : List Instr :=
         [.local_get 0, .global_get (Lyt.gLen (tab.pos64 s)), .i64_ge_u, .if_ .empty [.unreachable] []]
       let pGrow : List Instr :=
-        [.memory_size (tab.pos64 s), .local_tee 2, .i64_extend_i32_u, .i64_const 13, .i64_shl,
+        [.memory_size (tab.pos64 s), .local_tee 2, .i64_const 13, .i64_shl,
          .local_get 0, .i64_le_u,
          .if_ .empty (.local_get 1 :: .i64_eqz :: .if_ .empty [.ret] [] ::
            WasmLayout.emitGrowToWord (tab.pos64 s) 0 2 3 4) []]
       let pStore : List Instr :=
-        [.local_get 0, .i64_const 3, .i64_shl, .i32_wrap_i64, .local_get 1,
+        [.local_get 0, .i64_const 3, .i64_shl, .local_get 1,
          .i64_store { align := 3, memIdx := tab.pos64 s, offset := 0 }]
       have hbody : ([.local_get 0, .global_get (Lyt.gLen (tab.pos64 s)), .i64_ge_u,
           .if_ .empty [.unreachable] [],
-          .memory_size (tab.pos64 s), .local_tee 2, .i64_extend_i32_u, .i64_const 13, .i64_shl,
+          .memory_size (tab.pos64 s), .local_tee 2, .i64_const 13, .i64_shl,
           .local_get 0, .i64_le_u,
           .if_ .empty (.local_get 1 :: .i64_eqz :: .if_ .empty [.ret] [] ::
             WasmLayout.emitGrowToWord (tab.pos64 s) 0 2 3 4) [],
-          .local_get 0, .i64_const 3, .i64_shl, .i32_wrap_i64, .local_get 1,
+          .local_get 0, .i64_const 3, .i64_shl, .local_get 1,
           .i64_store { align := 3, memIdx := tab.pos64 s, offset := 0 }] : List Instr) =
           pChk ++ (pGrow ++ pStore) := rfl
       rw [hbody, stepInstrs_append]
@@ -1418,11 +1407,11 @@ theorem evalCall_fnSt64 {tab : L.Tab} {Lyt : WasmLayout} {mod : Module} {frozenR
           rw [stepInstrs_cons]; simp only [stepInstr, hge, decide_false, boolToI32_false]
           rw [stepInstrs_cons, stepInstr_if_empty_false]; rfl
         rw [hpChk]; dsimp only []; rw [stepInstrs_append]
-        have hshl13 := u64_shl13_u32 ha64.pagesLe
+        have hshl13 := u64_shl13_pages ha64.pagesLe
         have ⟨hmIdxLt, hmemGet⟩ := Array.getElem?_eq_some_iff.mp hmem
-        let locs1 : Array Val := #[.i64 idx, .i64 val, .i32 (UInt32.ofNat mem.pages), .i32 0, .i32 0]
+        let locs1 : Array Val := #[.i64 idx, .i64 val, .i64 (UInt64.ofNat mem.pages), .i64 0, .i64 0]
         by_cases htail : mem.pages * 8192 ≤ idx.toNat
-        · have hleP : (UInt32.ofNat mem.pages).toUInt64 <<< 13 ≤ idx := by
+        · have hleP : UInt64.ofNat mem.pages <<< 13 ≤ idx := by
             rw [UInt64.le_iff_toNat_le, hshl13]; exact htail
           have hpGrow_pre : stepInstrs mod oracle kL kC 0 [0] pGrow [] locs0 st =
               match stepInstrs mod oracle kL kC 0 [0, 0]
@@ -1437,12 +1426,11 @@ theorem evalCall_fnSt64 {tab : L.Tab} {Lyt : WasmLayout} {mod : Module} {frozenR
               | .trap => .trap
               | .exhausted => .exhausted := by
             dsimp only [pGrow]
-            rw [stepInstrs_cons]; simp only [stepInstr, hmem]
+            rw [stepInstrs_cons]; simp only [stepInstr, hmem, ha64.is64, ↓reduceIte]
             rw [stepInstrs_cons]; simp only [stepInstr, locs0, toArray_getElem_zero,
               toArray_getElem_succ, toArray_set_eq, List.set_cons_zero, List.set_cons_succ,
               List.size_toArray, List.length_cons, List.length_nil, Nat.reduceAdd, Nat.reduceLT,
               ↓reduceDIte, Val.ty, beq_self_eq_true, ↓reduceIte]
-            rw [stepInstrs_cons]; simp only [stepInstr]
             rw [stepInstrs_cons]; simp only [stepInstr]
             rw [stepInstrs_cons]; simp only [stepInstr]
             rw [stepInstrs_cons]; simp only [stepInstr, toArray_getElem?_zero]
@@ -1522,11 +1510,14 @@ theorem evalCall_fnSt64 {tab : L.Tab} {Lyt : WasmLayout} {mod : Module} {frozenR
                 (fun s' hne => by simp [L.Mem.set64, L.Mem.arr64, hne])
                 (fun _ => rfl) (fun _ => rfl) gc1 hf
               have hpStore : stepInstrs mod oracle kL kC 0 [0] pStore [] locs2 st1 = .normal [] locs2 st2 := by
+                have haddr : memAddrNat mem1.is64 (.i64 (idx <<< 3)) = some (idx <<< 3).toNat := by
+                  simp [memAddrNat, ha64_1.is64]
                 simp only [pStore, stepInstrs, stepInstr, hloc0, hloc1, hmIdxLt1, ↓reduceDIte,
-                  hmemGet1, hwrite', hsetMems, st1, st2, mem2]
+                  hmemGet1, haddr, hwrite', hsetMems, st2, mem2]
+                rfl
               right; right; refine ⟨st2, ?_, hlt, hf, hrel_fr.1, hrel_fr.2, rfl⟩
               rw [hpStore]; rfl
-        · have hnleP : ¬ ((UInt32.ofNat mem.pages).toUInt64 <<< 13 ≤ idx) := by
+        · have hnleP : ¬ (UInt64.ofNat mem.pages <<< 13 ≤ idx) := by
             intro h; have := UInt64.le_iff_toNat_le.mp h; omega
           have hinMem : idx.toNat < mem.pages * 8192 := Nat.lt_of_not_ge htail
           obtain ⟨data', hwrite', ha64_2⟩ := arr64Rel_set64_write ha64 hlt hinMem
@@ -1539,12 +1530,11 @@ theorem evalCall_fnSt64 {tab : L.Tab} {Lyt : WasmLayout} {mod : Module} {frozenR
             (fun _ => rfl) (fun _ => rfl) st.growCount hf
           have hpGrow : stepInstrs mod oracle kL kC 0 [0] pGrow [] locs0 st = .normal [] locs1 st := by
             dsimp only [pGrow]
-            rw [stepInstrs_cons]; simp only [stepInstr, hmem]
+            rw [stepInstrs_cons]; simp only [stepInstr, hmem, ha64.is64, ↓reduceIte]
             rw [stepInstrs_cons]; simp only [stepInstr, locs0, toArray_getElem_zero,
               toArray_getElem_succ, toArray_set_eq, List.set_cons_zero, List.set_cons_succ,
               List.size_toArray, List.length_cons, List.length_nil, Nat.reduceAdd, Nat.reduceLT,
               ↓reduceDIte, Val.ty, beq_self_eq_true, ↓reduceIte]
-            rw [stepInstrs_cons]; simp only [stepInstr]
             rw [stepInstrs_cons]; simp only [stepInstr]
             rw [stepInstrs_cons]; simp only [stepInstr]
             rw [stepInstrs_cons]; simp only [stepInstr, toArray_getElem?_zero]
@@ -1552,7 +1542,8 @@ theorem evalCall_fnSt64 {tab : L.Tab} {Lyt : WasmLayout} {mod : Module} {frozenR
             rw [stepInstrs_cons, stepInstr_if_empty_false]; rfl
           have hpStore : stepInstrs mod oracle kL kC 0 [0] pStore [] locs1 st = .normal [] locs1 st2 := by
             simp only [pStore, stepInstrs, stepInstr, locs1, toArray_getElem?_zero,
-              toArray_getElem?_succ, hmIdxLt, ↓reduceDIte, hmemGet, hwrite', st2, mem2]
+              toArray_getElem?_succ, hmIdxLt, ↓reduceDIte, hmemGet, ha64.is64, memAddrNat,
+              ↓reduceIte, hwrite', st2, mem2]
           right; right; refine ⟨st2, ?_, hlt, hf, hrel_fr.1, hrel_fr.2, rfl⟩
           rw [hpGrow]; dsimp only []; rw [hpStore]; rfl
       · have hge : len ≤ idx := by rw [UInt64.le_iff_toNat_le, hlen64]; omega
@@ -1581,7 +1572,7 @@ theorem evalCall_fnLd32 {tab : L.Tab} {Lyt : WasmLayout} {mod : Module} {frozenR
     have hmw : Lyt.memWord (wordIdx tab s) = tab.pos64 s := memWord_wordIdx hm hs
     obtain ⟨len, mem, hglen, hmem, ha64⟩ := hrel.arr64Rel s hs
     have hlen64 : len.toNat = (m.arr64 s).size := by
-      have := ha64.lenLt; have hcap : capWords = 2 ^ 28 := rfl
+      have := ha64.lenLt; have hcap : capWords = 2 ^ 31 := rfl
       rw [ha64.lenEq, u64_ofNat_toNat_of_lt (by omega)]
     have hshr1 : (idx >>> 1).toNat = (idx / 2).toNat := by rw [u64_shr1, u64_div2_toNat]
     simp only [evalCall, mod_fnLd32 hm hj, hm.typesEq, WasmLayout.mkFnLd32, hmw,
@@ -1595,13 +1586,13 @@ theorem evalCall_fnLd32 {tab : L.Tab} {Lyt : WasmLayout} {mod : Module} {frozenR
     by_cases hlt : (idx / 2).toNat < (m.arr64 s).size
     · have hge : ¬ (len ≤ idx >>> 1) := by
         intro h; have := UInt64.le_iff_toNat_le.mp h; omega
-      have hshl13 := u64_shl13_u32 ha64.pagesLe
+      have hshl13 := u64_shl13_pages ha64.pagesLe
       simp only [hge, decide_false, boolToI32_false, bne_self_eq_false, Bool.false_eq_true,
         ↓reduceIte, BlockType.results, List.length_nil, List.reverse_nil, valsMatchTypes,
         beq_self_eq_true, Bool.and_true, List.nil_append, toArray_getElem?_zero,
-        toArray_getElem?_succ, hmem]
+        toArray_getElem?_succ, hmem, ha64.is64]
       by_cases htail : mem.pages * 8192 ≤ (idx / 2).toNat
-      · have hgeP : (UInt32.ofNat mem.pages).toUInt64 <<< 13 ≤ idx >>> 1 := by
+      · have hgeP : UInt64.ofNat mem.pages <<< 13 ≤ idx >>> 1 := by
           rw [UInt64.le_iff_toNat_le, hshl13, hshr1]; exact htail
         have hz : (m.arr64 s)[(idx / 2).toNat] = 0 := ha64.zeroTail _ hlt htail
         have hhalf0 : L.half32 (m.arr64 s)[(idx / 2).toNat] idx = 0 := by
@@ -1612,16 +1603,16 @@ theorem evalCall_fnLd32 {tab : L.Tab} {Lyt : WasmLayout} {mod : Module} {frozenR
           ↓reduceIte, popN, List.length_singleton, Nat.le_refl, List.take_succ_cons, List.take_zero,
           List.drop_succ_cons, List.drop_zero, List.reverse_cons, List.reverse_nil,
           List.nil_append, valsMatchTypes, Val.ty, beq_self_eq_true, Bool.and_self]
-      · have hngeP : ¬ ((UInt32.ofNat mem.pages).toUInt64 <<< 13 ≤ idx >>> 1) := by
+      · have hngeP : ¬ (UInt64.ofNat mem.pages <<< 13 ≤ idx >>> 1) := by
           intro h; have := UInt64.le_iff_toNat_le.mp h; omega
         have hidxCap : idx.toNat / 2 < capWords := by
           rw [← u64_div2_toNat]; exact Nat.lt_of_lt_of_le hlt ha64.lenLt
         have hin64 : readU64LE mem.data (8 * (idx / 2).toNat) = some (m.arr64 s)[(idx / 2).toNat] :=
           ha64.inMem _ hlt (Nat.lt_of_not_ge htail)
         have hread32 : ∃ w32 : UInt32,
-            readU32LE mem.data ((idx <<< 2).toUInt32.toNat + 0) = some w32 ∧
+            readU32LE mem.data ((idx <<< 2).toNat + 0) = some w32 ∧
             w32.toUInt64 = L.half32 (m.arr64 s)[(idx / 2).toNat] idx := by
-          rw [Nat.add_zero, u64_shl2_u32 hidxCap]
+          rw [Nat.add_zero, u64_shl2 hidxCap]
           have hdiv := u64_div2_toNat idx
           rcases Nat.mod_two_eq_zero_or_one idx.toNat with hpar | hpar
           · have haddr : 4 * idx.toNat = 8 * (idx / 2).toNat := by omega
@@ -1640,8 +1631,8 @@ theorem evalCall_fnLd32 {tab : L.Tab} {Lyt : WasmLayout} {mod : Module} {frozenR
         right; right; refine ⟨hlt, ?_⟩
         simp only [hngeP, decide_false, boolToI32_false, bne_self_eq_false, Bool.false_eq_true,
           ↓reduceIte, List.length_nil, List.reverse_nil, valsMatchTypes, beq_self_eq_true,
-          Bool.and_self, List.nil_append, toArray_getElem?_zero, hmem, hread, hw32eq,
-          List.length_singleton, List.reverse_cons, Val.ty]
+          Bool.and_self, List.nil_append, toArray_getElem?_zero, hmem, ha64.is64, memAddrNat,
+          hread, hw32eq, List.length_singleton, List.reverse_cons, Val.ty]
     · have hge : len ≤ idx >>> 1 := by rw [UInt64.le_iff_toNat_le, hlen64, hshr1]; omega
       right; left
       simp only [hge, decide_true, boolToI32_true, show ((1 : UInt32) != 0) = true by decide,
@@ -1650,14 +1641,14 @@ theorem evalCall_fnLd32 {tab : L.Tab} {Lyt : WasmLayout} {mod : Module} {frozenR
 private theorem arr64Rel_set32_write {arr : Array L.Word} {len idx val : UInt64} {mem : MemInst}
     (ha64 : Arr64Rel arr len mem) (hlt : (idx / 2).toNat < arr.size)
     (hinMem : (idx / 2).toNat < mem.pages * 8192) :
-    ∃ data', writeU32LE mem.data ((idx <<< 2).toUInt32.toNat + 0) val.toUInt32 = some data' ∧
+    ∃ data', writeU32LE mem.data ((idx <<< 2).toNat + 0) val.toUInt32 = some data' ∧
       Arr64Rel (arr.set! (idx / 2).toNat (L.setHalf32 (arr[(idx / 2).toNat]) idx val)) len
         { mem with data := data' } := by
   have hdiv := u64_div2_toNat idx
   have hidxCap : idx.toNat / 2 < capWords := by
     rw [← hdiv]; exact Nat.lt_of_lt_of_le hlt ha64.lenLt
-  have haddr : (idx <<< 2).toUInt32.toNat + 0 = 4 * idx.toNat := by
-    rw [Nat.add_zero, u64_shl2_u32 hidxCap]
+  have haddr : (idx <<< 2).toNat + 0 = 4 * idx.toNat := by
+    rw [Nat.add_zero, u64_shl2 hidxCap]
   have hfit8 : 8 * (idx / 2).toNat + 8 ≤ mem.data.size := by
     rw [ha64.memWf.1]; simp only [pageSize]; omega
   have hin64 : readU64LE mem.data (8 * (idx.toNat / 2)) = some arr[(idx / 2).toNat] := by
@@ -1672,7 +1663,7 @@ private theorem arr64Rel_set32_write {arr : Array L.Word} {len idx val : UInt64}
     simp only [Array.set!_eq_setIfInBounds, Array.setIfInBounds, hlt, ↓reduceDIte]
   rw [hset]
   refine ⟨⟨by dsimp; rw [hsz]; exact ha64.memWf.1, ha64.memWf.2.1, ha64.memWf.2.2⟩,
-    ha64.maxEq, ha64.pagesLe, by rw [Array.size_set]; exact ha64.lenLt,
+    ha64.is64, ha64.maxEq, ha64.pagesLe, by rw [Array.size_set]; exact ha64.lenLt,
     by rw [Array.size_set]; exact ha64.lenEq, ?_, ?_⟩
   · intro i hi hip
     dsimp only at hip
@@ -1714,7 +1705,7 @@ theorem evalCall_fnSt32 {tab : L.Tab} {Lyt : WasmLayout} {mod : Module} {frozenR
     have hmaxp : 2 ≤ Lyt.maxParams := by have := hm.maxParamsGe; omega
     obtain ⟨len, mem, hglen, hmem, ha64⟩ := hrel.arr64Rel s hs
     have hlen64 : len.toNat = (m.arr64 s).size := by
-      have := ha64.lenLt; have hcap : capWords = 2 ^ 28 := rfl
+      have := ha64.lenLt; have hcap : capWords = 2 ^ 31 := rfl
       rw [ha64.lenEq, u64_ofNat_toNat_of_lt (by omega)]
     have hshr1 : (idx >>> 1).toNat = (idx / 2).toNat := by rw [u64_shr1, u64_div2_toNat]
     simp only [evalCall, mod_fnSt32 hm hj, hm.typesEq, WasmLayout.mkFnSt32, hmw,
@@ -1731,28 +1722,28 @@ theorem evalCall_fnSt32 {tab : L.Tab} {Lyt : WasmLayout} {mod : Module} {frozenR
       dsimp only []; simp only [List.length_nil]
       let kL := evalLoop mod oracle fuel
       let kC := evalCall mod oracle fuel
-      let locs0 : Array Val := #[.i64 idx, .i64 val, .i64 0, .i32 0, .i32 0, .i32 0]
-      let locs1 : Array Val := #[.i64 idx, .i64 val, .i64 (idx >>> 1), .i32 0, .i32 0, .i32 0]
+      let locs0 : Array Val := #[.i64 idx, .i64 val, .i64 0, .i64 0, .i64 0, .i64 0]
+      let locs1 : Array Val := #[.i64 idx, .i64 val, .i64 (idx >>> 1), .i64 0, .i64 0, .i64 0]
       let locs2 : Array Val :=
-        #[.i64 idx, .i64 val, .i64 (idx >>> 1), .i32 (UInt32.ofNat mem.pages), .i32 0, .i32 0]
+        #[.i64 idx, .i64 val, .i64 (idx >>> 1), .i64 (UInt64.ofNat mem.pages), .i64 0, .i64 0]
       let pChk : List Instr :=
         [.local_get 0, .i64_const 1, .i64_shr_u, .local_tee 2,
          .global_get (Lyt.gLen (tab.pos64 s)), .i64_ge_u, .if_ .empty [.unreachable] []]
       let pGrow : List Instr :=
-        [.memory_size (tab.pos64 s), .local_tee 3, .i64_extend_i32_u, .i64_const 13, .i64_shl,
+        [.memory_size (tab.pos64 s), .local_tee 3, .i64_const 13, .i64_shl,
          .local_get 2, .i64_le_u,
          .if_ .empty (.local_get 1 :: .i64_const 0xFFFFFFFF :: .i64_and :: .i64_eqz ::
            .if_ .empty [.ret] [] :: WasmLayout.emitGrowToWord (tab.pos64 s) 2 3 4 5) []]
       let pStore : List Instr :=
-        [.local_get 0, .i64_const 2, .i64_shl, .i32_wrap_i64, .local_get 1,
+        [.local_get 0, .i64_const 2, .i64_shl, .local_get 1,
          .i64_store32 { align := 2, memIdx := tab.pos64 s, offset := 0 }]
       have hbody : ([.local_get 0, .i64_const 1, .i64_shr_u, .local_tee 2,
           .global_get (Lyt.gLen (tab.pos64 s)), .i64_ge_u, .if_ .empty [.unreachable] [],
-          .memory_size (tab.pos64 s), .local_tee 3, .i64_extend_i32_u, .i64_const 13, .i64_shl,
+          .memory_size (tab.pos64 s), .local_tee 3, .i64_const 13, .i64_shl,
           .local_get 2, .i64_le_u,
           .if_ .empty (.local_get 1 :: .i64_const 0xFFFFFFFF :: .i64_and :: .i64_eqz ::
             .if_ .empty [.ret] [] :: WasmLayout.emitGrowToWord (tab.pos64 s) 2 3 4 5) [],
-          .local_get 0, .i64_const 2, .i64_shl, .i32_wrap_i64, .local_get 1,
+          .local_get 0, .i64_const 2, .i64_shl, .local_get 1,
           .i64_store32 { align := 2, memIdx := tab.pos64 s, offset := 0 }] : List Instr) =
           pChk ++ (pGrow ++ pStore) := rfl
       rw [hbody, stepInstrs_append]
@@ -1771,10 +1762,10 @@ theorem evalCall_fnSt32 {tab : L.Tab} {Lyt : WasmLayout} {mod : Module} {frozenR
           rw [stepInstrs_cons]; simp only [stepInstr, hge, decide_false, boolToI32_false]
           rw [stepInstrs_cons, stepInstr_if_empty_false]; rfl
         rw [hpChk]; dsimp only []; rw [stepInstrs_append]
-        have hshl13 := u64_shl13_u32 ha64.pagesLe
+        have hshl13 := u64_shl13_pages ha64.pagesLe
         have ⟨hmIdxLt, hmemGet⟩ := Array.getElem?_eq_some_iff.mp hmem
         by_cases htail : mem.pages * 8192 ≤ (idx / 2).toNat
-        · have hleP : (UInt32.ofNat mem.pages).toUInt64 <<< 13 ≤ idx >>> 1 := by
+        · have hleP : UInt64.ofNat mem.pages <<< 13 ≤ idx >>> 1 := by
             rw [UInt64.le_iff_toNat_le, hshl13, hshr1]; exact htail
           have hpGrow_pre : stepInstrs mod oracle kL kC 0 [0] pGrow [] locs1 st =
               match stepInstrs mod oracle kL kC 0 [0, 0]
@@ -1789,12 +1780,11 @@ theorem evalCall_fnSt32 {tab : L.Tab} {Lyt : WasmLayout} {mod : Module} {frozenR
               | .trap => .trap
               | .exhausted => .exhausted := by
             dsimp only [pGrow]
-            rw [stepInstrs_cons]; simp only [stepInstr, hmem]
+            rw [stepInstrs_cons]; simp only [stepInstr, hmem, ha64.is64, ↓reduceIte]
             rw [stepInstrs_cons]; simp only [stepInstr, locs1, toArray_getElem_zero,
               toArray_getElem_succ, toArray_set_eq, List.set_cons_zero, List.set_cons_succ,
               List.size_toArray, List.length_cons, List.length_nil, Nat.reduceAdd, Nat.reduceLT,
               ↓reduceDIte, Val.ty, beq_self_eq_true, ↓reduceIte]
-            rw [stepInstrs_cons]; simp only [stepInstr]
             rw [stepInstrs_cons]; simp only [stepInstr]
             rw [stepInstrs_cons]; simp only [stepInstr]
             rw [stepInstrs_cons]; simp only [stepInstr, toArray_getElem?_zero, toArray_getElem?_succ]
@@ -1892,11 +1882,14 @@ theorem evalCall_fnSt32 {tab : L.Tab} {Lyt : WasmLayout} {mod : Module} {frozenR
                 (fun s' hne => by simp [L.Mem.set32, L.Mem.set64, L.Mem.arr64, hne])
                 (fun _ => rfl) (fun _ => rfl) gc1 hf
               have hpStore : stepInstrs mod oracle kL kC 0 [0] pStore [] locs3 st1 = .normal [] locs3 st2 := by
+                have haddr : memAddrNat mem1.is64 (.i64 (idx <<< 2)) = some (idx <<< 2).toNat := by
+                  simp [memAddrNat, ha64_1.is64]
                 simp only [pStore, stepInstrs, stepInstr, hloc0, hloc1, hmIdxLt1, ↓reduceDIte,
-                  hmemGet1, hwrite', hsetMems, st1, st2, mem2]
+                  hmemGet1, haddr, hwrite', hsetMems, st2, mem2]
+                rfl
               right; right; refine ⟨st2, ?_, hlt, hf, hrel_fr.1, hrel_fr.2, rfl⟩
               rw [hpStore]; rfl
-        · have hnleP : ¬ ((UInt32.ofNat mem.pages).toUInt64 <<< 13 ≤ idx >>> 1) := by
+        · have hnleP : ¬ (UInt64.ofNat mem.pages <<< 13 ≤ idx >>> 1) := by
             intro h; have := UInt64.le_iff_toNat_le.mp h; omega
           have hinMem : (idx / 2).toNat < mem.pages * 8192 := Nat.lt_of_not_ge htail
           obtain ⟨data', hwrite', ha64_2⟩ := arr64Rel_set32_write ha64 hlt hinMem
@@ -1909,12 +1902,11 @@ theorem evalCall_fnSt32 {tab : L.Tab} {Lyt : WasmLayout} {mod : Module} {frozenR
             (fun _ => rfl) (fun _ => rfl) st.growCount hf
           have hpGrow : stepInstrs mod oracle kL kC 0 [0] pGrow [] locs1 st = .normal [] locs2 st := by
             dsimp only [pGrow]
-            rw [stepInstrs_cons]; simp only [stepInstr, hmem]
+            rw [stepInstrs_cons]; simp only [stepInstr, hmem, ha64.is64, ↓reduceIte]
             rw [stepInstrs_cons]; simp only [stepInstr, locs1, toArray_getElem_zero,
               toArray_getElem_succ, toArray_set_eq, List.set_cons_zero, List.set_cons_succ,
               List.size_toArray, List.length_cons, List.length_nil, Nat.reduceAdd, Nat.reduceLT,
               ↓reduceDIte, Val.ty, beq_self_eq_true, ↓reduceIte]
-            rw [stepInstrs_cons]; simp only [stepInstr]
             rw [stepInstrs_cons]; simp only [stepInstr]
             rw [stepInstrs_cons]; simp only [stepInstr]
             rw [stepInstrs_cons]; simp only [stepInstr, toArray_getElem?_zero, toArray_getElem?_succ]
@@ -1922,7 +1914,8 @@ theorem evalCall_fnSt32 {tab : L.Tab} {Lyt : WasmLayout} {mod : Module} {frozenR
             rw [stepInstrs_cons, stepInstr_if_empty_false]; rfl
           have hpStore : stepInstrs mod oracle kL kC 0 [0] pStore [] locs2 st = .normal [] locs2 st2 := by
             simp only [pStore, stepInstrs, stepInstr, locs2, toArray_getElem?_zero,
-              toArray_getElem?_succ, hmIdxLt, ↓reduceDIte, hmemGet, hwrite', st2, mem2]
+              toArray_getElem?_succ, hmIdxLt, ↓reduceDIte, hmemGet, ha64.is64, memAddrNat,
+              ↓reduceIte, hwrite', st2, mem2]
           right; right; refine ⟨st2, ?_, hlt, hf, hrel_fr.1, hrel_fr.2, rfl⟩
           rw [hpGrow]; dsimp only []; rw [hpStore]; rfl
       · have hge : len ≤ idx >>> 1 := by rw [UInt64.le_iff_toNat_le, hlen64, hshr1]; omega
@@ -1960,7 +1953,7 @@ theorem evalCall_fnLd32h {tab : L.Tab} {Lyt : WasmLayout} {mod : Module} {frozen
     have hmw : Lyt.memWord (wordIdx tab s) = tab.pos64 s := memWord_wordIdx hm hs
     obtain ⟨len, mem, hglen, hmem, ha64⟩ := hrel.arr64Rel s hs
     have hlen64 : len.toNat = (m.arr64 s).size := by
-      have := ha64.lenLt; have hcap : capWords = 2 ^ 28 := rfl
+      have := ha64.lenLt; have hcap : capWords = 2 ^ 31 := rfl
       rw [ha64.lenEq, u64_ofNat_toNat_of_lt (by omega)]
     simp only [evalCall, mod_fnLd32h hm hj, hm.typesEq, WasmLayout.mkFnLd32h, hmw,
       typeSection_tyI64I32ToI64, valsMatchTypes, Val.ty, beq_self_eq_true, Bool.and_self, ↓reduceIte,
@@ -1968,12 +1961,12 @@ theorem evalCall_fnLd32h {tab : L.Tab} {Lyt : WasmLayout} {mod : Module} {frozen
       stepInstrs, stepInstr, toArray_getElem?_zero, hglen]
     by_cases hlt : idx.toNat < (m.arr64 s).size
     · have hge : ¬ (len ≤ idx) := by intro h; have := UInt64.le_iff_toNat_le.mp h; omega
-      have hshl13 := u64_shl13_u32 ha64.pagesLe
+      have hshl13 := u64_shl13_pages ha64.pagesLe
       simp only [hge, decide_false, boolToI32_false, bne_self_eq_false, Bool.false_eq_true,
         ↓reduceIte, BlockType.results, List.length_nil, List.reverse_nil, valsMatchTypes,
-        beq_self_eq_true, Bool.and_true, List.nil_append, toArray_getElem?_zero, hmem]
+        beq_self_eq_true, Bool.and_true, List.nil_append, toArray_getElem?_zero, hmem, ha64.is64]
       by_cases htail : mem.pages * 8192 ≤ idx.toNat
-      · have hgeP : (UInt32.ofNat mem.pages).toUInt64 <<< 13 ≤ idx := by
+      · have hgeP : UInt64.ofNat mem.pages <<< 13 ≤ idx := by
           rw [UInt64.le_iff_toNat_le, hshl13]; exact htail
         have hz : (m.arr64 s)[idx.toNat] = 0 := ha64.zeroTail idx.toNat hlt htail
         have hhalf0 : L.half32b hi (m.arr64 s)[idx.toNat] = 0 := by
@@ -1984,28 +1977,28 @@ theorem evalCall_fnLd32h {tab : L.Tab} {Lyt : WasmLayout} {mod : Module} {frozen
           ↓reduceIte, popN, List.length_singleton, Nat.le_refl, List.take_succ_cons, List.take_zero,
           List.drop_succ_cons, List.drop_zero, List.reverse_cons, List.reverse_nil,
           List.nil_append, valsMatchTypes, Val.ty, beq_self_eq_true, Bool.and_self]
-      · have hngeP : ¬ ((UInt32.ofNat mem.pages).toUInt64 <<< 13 ≤ idx) := by
+      · have hngeP : ¬ (UInt64.ofNat mem.pages <<< 13 ≤ idx) := by
           intro h; have := UInt64.le_iff_toNat_le.mp h; omega
         have hidxCap : idx.toNat < capWords := Nat.lt_of_lt_of_le hlt ha64.lenLt
-        have hcapW : capWords = 2 ^ 28 := rfl
+        have hcapW : capWords = 2 ^ 31 := rfl
         have hin64 : readU64LE mem.data (8 * idx.toNat) = some (m.arr64 s)[idx.toNat] :=
           ha64.inMem idx.toNat hlt (Nat.lt_of_not_ge htail)
         have hread32 : ∃ w32 : UInt32,
-            readU32LE mem.data (((idx <<< 3).toUInt32 + ((if hi then (1 : UInt32) else 0) <<< 2)).toNat + 0) = some w32 ∧
+            readU32LE mem.data (((idx <<< 3) + ((if hi then (1 : UInt32) else 0).toUInt64 <<< 2)).toNat + 0) = some w32 ∧
             w32.toUInt64 = L.half32b hi (m.arr64 s)[idx.toNat] := by
           cases hi with
           | false =>
             simp only [Bool.false_eq_true, ↓reduceIte]
-            have haddr : ((idx <<< 3).toUInt32 + ((0 : UInt32) <<< 2)).toNat + 0 = 8 * idx.toNat := by
-              rw [Nat.add_zero, show ((0 : UInt32) <<< 2) = 0 by decide, UInt32.add_zero,
-                  u64_shl3_u32 hidxCap]
+            have haddr : ((idx <<< 3) + ((0 : UInt32).toUInt64 <<< 2)).toNat + 0 = 8 * idx.toNat := by
+              rw [Nat.add_zero, show ((0 : UInt32).toUInt64 <<< 2) = 0 by decide, UInt64.add_zero,
+                  u64_shl3 hidxCap]
             rw [haddr]
             exact readU32LE_lo_of_readU64LE hin64
           | true =>
             simp only [↓reduceIte]
-            have haddr : ((idx <<< 3).toUInt32 + ((1 : UInt32) <<< 2)).toNat + 0 = 8 * idx.toNat + 4 := by
-              rw [Nat.add_zero, show ((1 : UInt32) <<< 2) = 4 by decide, UInt32.toNat_add,
-                  u64_shl3_u32 hidxCap, show (4 : UInt32).toNat = 4 by decide,
+            have haddr : ((idx <<< 3) + ((1 : UInt32).toUInt64 <<< 2)).toNat + 0 = 8 * idx.toNat + 4 := by
+              rw [Nat.add_zero, show ((1 : UInt32).toUInt64 <<< 2) = 4 by decide, UInt64.toNat_add,
+                  u64_shl3 hidxCap, show (4 : UInt64).toNat = 4 by decide,
                   Nat.mod_eq_of_lt (by omega)]
             rw [haddr]
             exact readU32LE_hi_of_readU64LE hin64
@@ -2014,7 +2007,7 @@ theorem evalCall_fnLd32h {tab : L.Tab} {Lyt : WasmLayout} {mod : Module} {frozen
         simp only [hngeP, decide_false, boolToI32_false, bne_self_eq_false, Bool.false_eq_true,
           ↓reduceIte, List.length_nil, List.reverse_nil, valsMatchTypes, beq_self_eq_true,
           Bool.and_self, List.nil_append, toArray_getElem?_zero, toArray_getElem?_succ,
-          hmem, hread, hw32eq, List.length_singleton, List.reverse_cons, Val.ty]
+          hmem, ha64.is64, memAddrNat, hread, hw32eq, List.length_singleton, List.reverse_cons, Val.ty]
     · have hge : len ≤ idx := by rw [UInt64.le_iff_toNat_le, hlen64]; omega
       right; left
       simp only [hge, decide_true, boolToI32_true, show ((1 : UInt32) != 0) = true by decide,

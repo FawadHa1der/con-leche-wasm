@@ -5,29 +5,29 @@ import ConAguaWasm.Wasm.Syntax
 /-!
 # WebAssembly Target Layout for L (`ConAguaWasm.Compiler.Layout`)
 
-Maps an `L.Tab` and an `L.Prog` to WebAssembly 3.0 multi-memory indices,
-global variable indices, type indices, and helper/function indices.
+Maps an `L.Tab` and an `L.Prog` to WebAssembly 3.0 `memory64` + `multi-memory`
+indices, global variable indices, type indices, and helper/function indices.
 
-Every L byte array and every L `TieredArray` gets its own isolated Wasm 3.0
-linear memory, so array disjointness holds by construction without any
-descriptor table, pointer arithmetic, or separation logic.
+Every L byte array and every L `TieredArray` gets its own isolated 64-bit
+Wasm 3.0 `memory64` linear memory, so array disjointness holds by construction
+without any descriptor table, pointer arithmetic, or separation logic.
 -/
 
 namespace ConAguaWasm.Compiler
 
 open ConAguaWasm.Wasm
 
-/-- Logical word capacity of every Wasm word-array linear memory:
-    `2^28` 64-bit words = `2 GiB` = `32,768` Wasm 64 KiB pages.
-    Satisfies all `ConAgua` `cap_check` and `CmpSzOk` bounds while keeping
-    all 64-bit and 32-bit byte addresses strictly below `2^31 < 2^32`. -/
-def capWords : Nat := 2 ^ 28
+/-- Logical word capacity of every Wasm64 word-array linear memory:
+    `2^31` 64-bit words = `16 GiB` = `262,144` Wasm 64 KiB pages (V8 `memory64` max).
+    Satisfies all `ConAgua` `cap_check`, `InputsOK`, and `CmpSzOk` bounds while keeping
+    all 64-bit and 32-bit byte addresses strictly below `2^34 << 2^64`. -/
+def capWords : Nat := 2 ^ 31
 
-/-- Maximum pages per Wasm linear memory (`32768 * 65536 = 2^31 = capWords * 8`). -/
-def capPages : Nat := 32768
+/-- Maximum pages per Wasm64 linear memory (`262144 * 65536 = 2^34 = capWords * 8 = 16 GiB`). -/
+def capPages : Nat := 262144
 
-/-- Maximum byte length for host input/pins/solution buffers (`2 GiB`). -/
-def maxByteLen : Nat := 2 ^ 31
+/-- Maximum byte length for host input/pins/solution buffers (`16 GiB`). -/
+def maxByteLen : Nat := 2 ^ 34
 
 /-- Fixed Wasm compilation layout derived from `tab : L.Tab` and `prog : L.Prog`. -/
 structure WasmLayout where
@@ -213,10 +213,10 @@ def fnCaCheckB : Nat := Lyt.drvBase + 6
 /-! ## Memory and global declarations for the Wasm module -/
 
 def memSection : List Limits :=
-  List.replicate (Lyt.nb + Lyt.nw) { min := 0, max := some capPages } ++
-  [ { min := Lyt.romPages, max := some Lyt.romPages },
-    { min := 0, max := some capPages },
-    { min := 0, max := some capPages } ]
+  List.replicate (Lyt.nb + Lyt.nw) { min := 0, max := some capPages, is64 := true } ++
+  [ { min := Lyt.romPages, max := some Lyt.romPages, is64 := true },
+    { min := 0, max := some capPages, is64 := true },
+    { min := 0, max := some capPages, is64 := true } ]
 
 def globalSection : List Global :=
   [ { ty := .i32, mutable := true, init := .i32 0 },

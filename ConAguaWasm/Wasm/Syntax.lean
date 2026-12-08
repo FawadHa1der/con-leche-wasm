@@ -2,7 +2,8 @@
 # WebAssembly 3.0 Core Abstract Syntax (`ConAguaWasm.Wasm.Syntax`)
 
 A self-contained, minimal formalization of the WebAssembly 3.0 Core abstract syntax
-with multi-memory (`memarg` with `memIdx`, `memory.size memIdx`, `memory.grow memIdx`,
+with `memory64` (`is64 : Bool` limits and `i64` active data segment offsets) and
+`multi-memory` (`memarg` with `memIdx`, `memory.size memIdx`, `memory.grow memIdx`,
 and multi-memory active data segments).
 
 This file, together with `ConAguaWasm.Wasm.Semantics` and `ConAguaWasm.Wasm.Decode`,
@@ -322,10 +323,11 @@ structure Func where
 def Func.flatLocals (f : Func) : List ValType :=
   f.locals.flatMap fun (n, t) => List.replicate n t
 
-/-- Linear memory limits (in 64 KiB pages). -/
+/-- Linear memory limits (in 64 KiB pages; Wasm 3.0 `memory32` or `memory64`). -/
 structure Limits where
   min : Nat
   max : Option Nat
+  is64 : Bool := false
   deriving Repr, DecidableEq, Inhabited
 
 /-- Global variable definition (constant initializer value). -/
@@ -348,18 +350,24 @@ structure Export where
   desc : ExportDesc
   deriving Repr, DecidableEq, Inhabited
 
-/-- Active data segment initialized at a constant `i32` byte offset in `memIdx`. -/
+/-- Active data segment initialized at a constant byte offset (`i32` if `is64 = false`,
+    `i64` if `is64 = true`) in `memIdx`. -/
 structure DataSeg where
   memIdx : Nat
-  offset : UInt32
+  offset : UInt64
   bytes : ByteArray
+  is64 : Bool := false
   deriving Inhabited
 
 instance : DecidableEq DataSeg := fun a b =>
   if h1 : a.memIdx = b.memIdx then
     if h2 : a.offset = b.offset then
       if h3 : a.bytes.data = b.bytes.data then
-        isTrue (by cases a; cases b; simp at h1 h2 h3; subst h1 h2; congr; cases ‹ByteArray›; cases ‹ByteArray›; simp_all)
+        if h4 : a.is64 = b.is64 then
+          isTrue (by
+            cases a; cases b; simp at h1 h2 h3 h4; subst h1 h2 h4
+            congr; cases ‹ByteArray›; cases ‹ByteArray›; simp_all)
+        else isFalse (fun h => h4 (by cases h; rfl))
       else isFalse (fun h => h3 (by cases h; rfl))
     else isFalse (fun h => h2 (by cases h; rfl))
   else isFalse (fun h => h1 (by cases h; rfl))

@@ -109,7 +109,7 @@ private theorem module_secLens_of_length {m : Module} (h : (encodeModule m).leng
 /-! ## `InstrsBinWf` for helpers -/
 
 private theorem memArg_binWf {al mi off : Nat}
-    (ha : al < 64) (hmi : mi < 2 ^ 32) (hoff : off < 2 ^ 32) :
+    (ha : al < 64) (hmi : mi < 2 ^ 32) (hoff : off < 2 ^ 64) :
     ({ align := al, memIdx := mi, offset := off } : MemArg).BinWf :=
   ⟨ha, hmi, hoff⟩
 
@@ -118,7 +118,7 @@ private theorem emitGrowToWord_binWf {memIdx wordIdxLoc curLoc needLoc wantLoc :
     (hn : needLoc < 2 ^ 32) (hwa : wantLoc < 2 ^ 32) :
     InstrsBinWf (WasmLayout.emitGrowToWord memIdx wordIdxLoc curLoc needLoc wantLoc) := by
   simp only [WasmLayout.emitGrowToWord, InstrsBinWf, Instr.BinWf]
-  refine ⟨hw, trivial, trivial, trivial, trivial, trivial, hn,
+  refine ⟨hw, trivial, trivial, trivial, trivial, hn,
     hc, hc, trivial, trivial, ⟨⟨hc, trivial⟩, ⟨trivial, trivial⟩⟩,
     trivial, hwa, hwa, trivial, trivial, ⟨⟨trivial, hwa, trivial⟩, trivial⟩,
     hwa, hn, trivial, ⟨⟨hn, hwa, trivial⟩, trivial⟩,
@@ -223,9 +223,7 @@ private theorem helperFuncs_binWf (tab : L.Tab) (Lyt : WasmLayout) (p : L.Prog) 
   · -- mkFnSt32
     simp only [WasmLayout.mkFnSt32]
     refine ⟨by simp [WasmLayout.tyVoid], by decide,
-      fun q hq => by
-        simp at hq
-        rcases hq with rfl | rfl <;> decide, ?_⟩
+      fun q hq => by simp at hq; subst hq; decide, ?_⟩
     have hm : Lyt.memWord j < 2 ^ 32 := by simp only [WasmLayout.memWord]; omega
     have hglj : Lyt.gLen (Lyt.memWord j) < 2 ^ 32 :=
       hgLen (Lyt.memWord j) (by simp only [WasmLayout.memWord]; omega)
@@ -852,7 +850,7 @@ private theorem driverFuncs_binWf {tab : L.Tab} {Lyt : WasmLayout} {fnTree : L.N
   · -- mkFnCopyInFromSol
     simp only [Driver.mkFnCopyInFromSol]
     refine ⟨by simp [WasmLayout.tyVoid], by decide,
-      fun q hq => by simp at hq; rcases hq with rfl | rfl <;> decide, ?_⟩
+      fun q hq => by simp at hq; subst hq; decide, ?_⟩
     simp [WasmLayout.memByte, WasmLayout.gLen, InstrsBinWf, Instr.BinWf,
       MemArg.BinWf, hMemSol]
     omega
@@ -929,8 +927,8 @@ private theorem driverFuncs_binWf {tab : L.Tab} {Lyt : WasmLayout} {fnTree : L.N
       simp only [Driver.emitLoadOneFrozen, InstrsBinWf, Instr.BinWf, MemArg.BinWf,
         Driver.emitDeclineRet, WasmLayout.gStatus, WasmLayout.gLen, WasmLayout.fnSt64,
         WasmLayout.wordFnBase, wordIdx]
-      refine ⟨by decide, trivial, trivial, trivial, trivial, trivial, ⟨by decide, hMemBuf, by decide⟩,
-        by decide, by decide, trivial, trivial, trivial, trivial, trivial, ⟨by decide, hMemBuf, by decide⟩,
+      refine ⟨by decide, trivial, trivial, trivial, trivial, ⟨by decide, hMemBuf, by decide⟩,
+        by decide, by decide, trivial, trivial, trivial, trivial, ⟨by decide, hMemBuf, by decide⟩,
         by decide, by decide, by decide, trivial,
         ⟨⟨trivial, by decide, trivial, trivial, trivial⟩, trivial⟩,
         by decide, by decide, by decide, trivial, trivial,
@@ -939,7 +937,7 @@ private theorem driverFuncs_binWf {tab : L.Tab} {Lyt : WasmLayout} {fnTree : L.N
         ⟨⟨trivial, by decide, trivial, trivial, trivial⟩, trivial⟩,
         by decide, by omega, trivial, by decide,
         ⟨⟨by decide, by decide, trivial, by decide, by decide, by decide, by decide, trivial,
-          by decide, trivial, trivial, trivial, trivial, ⟨by decide, hMemBuf, by decide⟩,
+          by decide, trivial, trivial, trivial, ⟨by decide, hMemBuf, by decide⟩,
           by omega, by decide, trivial, trivial, by decide, by decide, trivial⟩, trivial⟩,
         trivial⟩
     have hInit : InstrsBinWf
@@ -1064,8 +1062,8 @@ theorem compileCheckerModule_binWf {tab : L.Tab} {fnTree : L.NTree} {p : L.Prog}
         List.mem_cons, List.not_mem_nil, or_false] at hlim
       rcases hlim with ⟨_, rfl⟩ | rfl | rfl | rfl
       · exact ⟨by decide, fun mx hmx => by cases hmx; decide⟩
-      · have hmb : maxByteLen = 2 ^ 31 := rfl
-        have hrp : Lyt.romPages < 2 ^ 32 := by simp only [WasmLayout.romPages]; omega
+      · have hmb : maxByteLen = 2 ^ 34 := rfl
+        have hrp : Lyt.romPages < 2 ^ 64 := by simp only [WasmLayout.romPages]; omega
         exact ⟨hrp, fun mx hmx => by cases hmx; exact hrp⟩
       · exact ⟨by decide, fun mx hmx => by cases hmx; decide⟩
       · exact ⟨by decide, fun mx hmx => by cases hmx; decide⟩
@@ -1103,12 +1101,19 @@ theorem compileCheckerModule_binWf {tab : L.Tab} {fnTree : L.NTree} {p : L.Prog}
     dataWf := by
       rw [hmodDef]
       intro d hd
+      have hds : d ∈ (compileCheckerModule tab fnTree p cfg).data := by rwa [hmodDef]
+      have hdLe : (encodeDataSeg d).length ≤ (encodeVec encodeDataSeg (compileCheckerModule tab fnTree p cfg).data).length := by
+        simp only [encodeVec, List.length_append]
+        have := length_le_flatMap_of_mem encodeDataSeg hds
+        omega
+      have hdBytesLt : d.bytes.data.toList.length < 2 ^ 32 := by
+        simp only [encodeDataSeg, encodeBytes, List.length_append] at hdLe
+        omega
       simp only [Driver.romDataSegs] at hd
       split at hd
       · cases hd
       · simp only [List.mem_singleton] at hd; subst hd
-        have hmb : maxByteLen = 2 ^ 31 := rfl
-        exact ⟨by simp only [WasmLayout.memRom]; omega, by simp; omega⟩
+        exact ⟨by simp only [WasmLayout.memRom]; omega, hdBytesLt, Or.inl rfl⟩
     dataSecLen := hdSec
   }
 

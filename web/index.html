@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>con-agua-wasm — Verified Lean 4 Proof Checker in WebAssembly 3.0</title>
+  <title>con-agua-wasm — Verified Lean 4 Proof Checker in Wasm64 (WebAssembly 3.0)</title>
   <style>
     :root {
       --bg: #0b1020;
@@ -215,9 +215,9 @@
     <header>
       <div>
         <h1>con-agua-wasm</h1>
-        <p class="subtitle">Formally verified Lean 4 proof checker running client-side in WebAssembly 3.0 (multi-memory)</p>
+        <p class="subtitle">Formally verified Lean 4 proof checker running client-side in Wasm64 (WebAssembly 3.0: memory64 + multi-memory, 16 GiB/memory)</p>
       </div>
-      <span class="badge" id="engineStatus">Loading checker.wasm...</span>
+      <span class="badge" id="engineStatus">Loading Wasm64 checker.wasm...</span>
     </header>
 
     <section class="card">
@@ -283,7 +283,8 @@
       <strong style="color: var(--text);">Formal Verification Guarantee</strong>
       <p style="margin: 0.45rem 0 0;">
         <code>checker.wasm</code> is compiled from <code>ConAgua</code>'s L IR by a formally verified
-        L &rarr; Wasm 3.0 compiler inside Lean 4. Lean's kernel directly verifies
+        L &rarr; Wasm64 (WebAssembly 3.0 <code>memory64</code> + <code>multi-memory</code>, 208
+        64-bit linear memories, 16 GiB/memory) compiler inside Lean 4. Lean's kernel directly verifies
         <code>Wasm.decodeModuleBytes checkerWasmBytes = some checkerModule</code> (zero
         <code>sorry</code>, zero <code>native_decide</code>, axioms strictly
         <code>[propext, Classical.choice, Quot.sound]</code>): if <code>ca_start</code> or
@@ -419,7 +420,7 @@
 
     try {
       checker = await ConAguaWasmChecker.load();
-      statusEl.textContent = 'Wasm 3.0 Ready';
+      statusEl.textContent = 'Wasm64 Ready';
       statusEl.style.color = '#22c55e';
       wasmSizeEl.textContent = fmtBytes(checker.wasmBytes.byteLength);
       pinsSizeEl.textContent = fmtBytes(checker.pinsBytes.byteLength);

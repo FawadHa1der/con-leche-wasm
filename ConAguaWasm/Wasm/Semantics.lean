@@ -4,12 +4,13 @@ import ConAguaWasm.Wasm.Syntax
 # WebAssembly 3.0 Core Operational Semantics (`ConAguaWasm.Wasm.Semantics`)
 
 Direct, human-auditable formalization of the WebAssembly 3.0 Core operational
-semantics (multi-memory, `i32`/`i64` arithmetic & comparisons, little-endian
-linear memories, non-deterministic `memory.grow`, structured control flow,
-and module instantiation).
+semantics (`memory64` + `multi-memory`, `i32`/`i64` arithmetic & comparisons,
+little-endian linear memories, non-deterministic `memory.grow`, structured
+control flow, and module instantiation).
 
 Key properties:
 - Every out-of-bounds memory access, `unreachable`, or runtime type/index mismatch
+  (including `i32` vs `i64` address mismatch against `memory32`/`memory64`)
   yields `.trap` (never an accepting return).
 - Non-deterministic host OOM in `memory.grow` is modeled via an arbitrary
   `GrowOracle`; all soundness theorems quantify universally over all oracles.
@@ -25,23 +26,38 @@ def pageSize : Nat := 65536
 /-- Maximum pages of a 32-bit WebAssembly linear memory: 65,536 pages = 4 GiB. -/
 def maxPages32 : Nat := 65536
 
+/-- Maximum pages of a 64-bit WebAssembly linear memory (Wasm 3.0 `memory64`): `2^48` pages = `2^64` bytes. -/
+def maxPages64 : Nat := 2 ^ 48
+
+/-- Architectural page limit for a linear memory (`memory64` vs `memory32`). -/
+def maxPagesOf (is64 : Bool) : Nat :=
+  if is64 then maxPages64 else maxPages32
+
 /-- Non-deterministic host oracle for `memory.grow`:
     given `(growSeqNum, memIdx, deltaPages)`, returns whether the host permits
-    the growth (`false` models host OOM, returning `-1` = `0xFFFFFFFF`). -/
+    the growth (`false` models host OOM, returning `-1` = `0xFFFFFFFF` for `memory32`
+    or `0xFFFFFFFFFFFFFFFF` for `memory64`). -/
 abbrev GrowOracle := Nat → Nat → Nat → Bool
 
-/-- Runtime instance of a linear memory. -/
+/-- Runtime instance of a linear memory (`memory32` when `is64 = false`, `memory64` when `is64 = true`). -/
 structure MemInst where
   pages : Nat
   max : Option Nat
   data : Array UInt8
+  is64 : Bool := false
   deriving Repr, Inhabited
 
 /-- Well-formedness of a linear memory instance (`data.size = pages * 65536`). -/
 def MemInst.Wf (m : MemInst) : Prop :=
   m.data.size = m.pages * pageSize ∧
-  m.pages ≤ maxPages32 ∧
+  m.pages ≤ maxPagesOf m.is64 ∧
   ∀ mx, m.max = some mx → m.pages ≤ mx
+
+/-- Extract a dynamic memory address/page-delta matching the memory's index type
+    (`i64` for `memory64`, `i32` for `memory32`). -/
+def memAddrNat (is64 : Bool) : Val → Option Nat
+  | .i64 a => if is64 then some a.toNat else none
+  | .i32 a => if is64 then none else some a.toNat
 
 /-- Runtime store: all linear memories, all global variables, and grow counter. -/
 structure Store where
@@ -295,113 +311,145 @@ def stepInstr (mod : Module) (oracle : GrowOracle)
     | [] => .trap
   | .i64_load m =>
     match stk with
-    | .i32 addr :: rest =>
+    | addrVal :: rest =>
       match st.mems[m.memIdx]? with
       | some mem =>
-        match readU64LE mem.data (addr.toNat + m.offset) with
-        | some v => .normal (.i64 v :: rest) locs st
+        match memAddrNat mem.is64 addrVal with
+        | some addr =>
+          match readU64LE mem.data (addr + m.offset) with
+          | some v => .normal (.i64 v :: rest) locs st
+          | none => .trap
         | none => .trap
       | none => .trap
     | _ => .trap
   | .i32_load8_u m =>
     match stk with
-    | .i32 addr :: rest =>
+    | addrVal :: rest =>
       match st.mems[m.memIdx]? with
       | some mem =>
-        match readU8 mem.data (addr.toNat + m.offset) with
-        | some b => .normal (.i32 b.toUInt32 :: rest) locs st
+        match memAddrNat mem.is64 addrVal with
+        | some addr =>
+          match readU8 mem.data (addr + m.offset) with
+          | some b => .normal (.i32 b.toUInt32 :: rest) locs st
+          | none => .trap
         | none => .trap
       | none => .trap
     | _ => .trap
   | .i64_load8_u m =>
     match stk with
-    | .i32 addr :: rest =>
+    | addrVal :: rest =>
       match st.mems[m.memIdx]? with
       | some mem =>
-        match readU8 mem.data (addr.toNat + m.offset) with
-        | some b => .normal (.i64 b.toUInt64 :: rest) locs st
+        match memAddrNat mem.is64 addrVal with
+        | some addr =>
+          match readU8 mem.data (addr + m.offset) with
+          | some b => .normal (.i64 b.toUInt64 :: rest) locs st
+          | none => .trap
         | none => .trap
       | none => .trap
     | _ => .trap
   | .i64_load32_u m =>
     match stk with
-    | .i32 addr :: rest =>
+    | addrVal :: rest =>
       match st.mems[m.memIdx]? with
       | some mem =>
-        match readU32LE mem.data (addr.toNat + m.offset) with
-        | some w => .normal (.i64 w.toUInt64 :: rest) locs st
+        match memAddrNat mem.is64 addrVal with
+        | some addr =>
+          match readU32LE mem.data (addr + m.offset) with
+          | some w => .normal (.i64 w.toUInt64 :: rest) locs st
+          | none => .trap
         | none => .trap
       | none => .trap
     | _ => .trap
   | .i64_store m =>
     match stk with
-    | .i64 v :: .i32 addr :: rest =>
+    | .i64 v :: addrVal :: rest =>
       if h : m.memIdx < st.mems.size then
         let mem := st.mems[m.memIdx]
-        match writeU64LE mem.data (addr.toNat + m.offset) v with
-        | some data' =>
-          .normal rest locs { st with mems := st.mems.set m.memIdx { mem with data := data' } }
+        match memAddrNat mem.is64 addrVal with
+        | some addr =>
+          match writeU64LE mem.data (addr + m.offset) v with
+          | some data' =>
+            .normal rest locs { st with mems := st.mems.set m.memIdx { mem with data := data' } }
+          | none => .trap
         | none => .trap
       else .trap
     | _ => .trap
   | .i32_store8 m =>
     match stk with
-    | .i32 v :: .i32 addr :: rest =>
+    | .i32 v :: addrVal :: rest =>
       if h : m.memIdx < st.mems.size then
         let mem := st.mems[m.memIdx]
-        match writeU8 mem.data (addr.toNat + m.offset) v.toUInt8 with
-        | some data' =>
-          .normal rest locs { st with mems := st.mems.set m.memIdx { mem with data := data' } }
+        match memAddrNat mem.is64 addrVal with
+        | some addr =>
+          match writeU8 mem.data (addr + m.offset) v.toUInt8 with
+          | some data' =>
+            .normal rest locs { st with mems := st.mems.set m.memIdx { mem with data := data' } }
+          | none => .trap
         | none => .trap
       else .trap
     | _ => .trap
   | .i64_store8 m =>
     match stk with
-    | .i64 v :: .i32 addr :: rest =>
+    | .i64 v :: addrVal :: rest =>
       if h : m.memIdx < st.mems.size then
         let mem := st.mems[m.memIdx]
-        match writeU8 mem.data (addr.toNat + m.offset) v.toUInt8 with
-        | some data' =>
-          .normal rest locs { st with mems := st.mems.set m.memIdx { mem with data := data' } }
+        match memAddrNat mem.is64 addrVal with
+        | some addr =>
+          match writeU8 mem.data (addr + m.offset) v.toUInt8 with
+          | some data' =>
+            .normal rest locs { st with mems := st.mems.set m.memIdx { mem with data := data' } }
+          | none => .trap
         | none => .trap
       else .trap
     | _ => .trap
   | .i64_store32 m =>
     match stk with
-    | .i64 v :: .i32 addr :: rest =>
+    | .i64 v :: addrVal :: rest =>
       if h : m.memIdx < st.mems.size then
         let mem := st.mems[m.memIdx]
-        match writeU32LE mem.data (addr.toNat + m.offset) v.toUInt32 with
-        | some data' =>
-          .normal rest locs { st with mems := st.mems.set m.memIdx { mem with data := data' } }
+        match memAddrNat mem.is64 addrVal with
+        | some addr =>
+          match writeU32LE mem.data (addr + m.offset) v.toUInt32 with
+          | some data' =>
+            .normal rest locs { st with mems := st.mems.set m.memIdx { mem with data := data' } }
+          | none => .trap
         | none => .trap
       else .trap
     | _ => .trap
   | .memory_size memIdx =>
     match st.mems[memIdx]? with
-    | some mem => .normal (.i32 (UInt32.ofNat mem.pages) :: stk) locs st
+    | some mem =>
+      let szVal := if mem.is64 then .i64 (UInt64.ofNat mem.pages) else .i32 (UInt32.ofNat mem.pages)
+      .normal (szVal :: stk) locs st
     | none => .trap
   | .memory_grow memIdx =>
     match stk with
-    | .i32 delta :: rest =>
+    | deltaVal :: rest =>
       if h : memIdx < st.mems.size then
         let mem := st.mems[memIdx]
-        let newPages := mem.pages + delta.toNat
-        let limit := mem.max.getD maxPages32
-        let ok := oracle st.growCount memIdx delta.toNat &&
-                  decide (newPages ≤ maxPages32) &&
-                  decide (newPages ≤ limit)
-        if ok then
-          let mem' : MemInst := { mem with
-            pages := newPages
-            data := mem.data ++ Array.replicate (delta.toNat * pageSize) 0 }
-          let st' := { st with
-            mems := st.mems.set memIdx mem'
-            growCount := st.growCount + 1 }
-          .normal (.i32 (UInt32.ofNat mem.pages) :: rest) locs st'
-        else
-          let st' := { st with growCount := st.growCount + 1 }
-          .normal (.i32 0xFFFFFFFF :: rest) locs st'
+        match memAddrNat mem.is64 deltaVal with
+        | some delta =>
+          let maxP := maxPagesOf mem.is64
+          let newPages := mem.pages + delta
+          let limit := mem.max.getD maxP
+          let ok := oracle st.growCount memIdx delta &&
+                    decide (newPages ≤ maxP) &&
+                    decide (newPages ≤ limit)
+          if ok then
+            let mem' : MemInst := { mem with
+              pages := newPages
+              data := mem.data ++ Array.replicate (delta * pageSize) 0 }
+            let st' := { st with
+              mems := st.mems.set memIdx mem'
+              growCount := st.growCount + 1 }
+            let retVal := if mem.is64 then .i64 (UInt64.ofNat mem.pages) else .i32 (UInt32.ofNat mem.pages)
+            .normal (retVal :: rest) locs st'
+          else
+            let st' := { st with growCount := st.growCount + 1 }
+            let errVal := if mem.is64 then .i64 0xFFFFFFFFFFFFFFFF else .i32 0xFFFFFFFF
+            .normal (errVal :: rest) locs st'
+        | none => .trap
       else .trap
     | _ => .trap
   | .i32_const v => .normal (.i32 v :: stk) locs st
@@ -632,22 +680,26 @@ def copyBytesInto (data : Array UInt8) (offset : Nat) (bytes : ByteArray) : Opti
 def applyDataSeg (st : Store) (seg : DataSeg) : Option Store :=
   if h : seg.memIdx < st.mems.size then
     let mem := st.mems[seg.memIdx]
-    match copyBytesInto mem.data seg.offset.toNat seg.bytes with
-    | some data' => some { st with mems := st.mems.set seg.memIdx { mem with data := data' } }
-    | none => none
+    if seg.is64 == mem.is64 then
+      match copyBytesInto mem.data seg.offset.toNat seg.bytes with
+      | some data' => some { st with mems := st.mems.set seg.memIdx { mem with data := data' } }
+      | none => none
+    else none
   else none
 
 /-- Instantiate a WebAssembly module: allocate memories and globals, apply active data segments. -/
 def instantiate (mod : Module) : Option Store := do
   let mut mems : Array MemInst := #[]
   for lim in mod.mems do
-    if lim.min > maxPages32 then none
+    let maxP := maxPagesOf lim.is64
+    if lim.min > maxP then none
     if let some mx := lim.max then
-      if lim.min > mx || mx > maxPages32 then none
+      if lim.min > mx || mx > maxP then none
     mems := mems.push {
       pages := lim.min
       max := lim.max
       data := Array.replicate (lim.min * pageSize) 0
+      is64 := lim.is64
     }
   let mut globals : Array Val := #[]
   for g in mod.globals do
@@ -672,10 +724,11 @@ def findExportFunc (mod : Module) (name : String) : Option Nat :=
 def loadHostBytes (st : Store) (memIdx : Nat) (bs : ByteArray) : Option Store :=
   if h : memIdx < st.mems.size then
     let mem := st.mems[memIdx]
+    let maxP := maxPagesOf mem.is64
     let needPages := (bs.size + pageSize - 1) / pageSize
     let pages := max mem.pages needPages
-    let limit := mem.max.getD maxPages32
-    if pages ≤ maxPages32 && pages ≤ limit then
+    let limit := mem.max.getD maxP
+    if pages ≤ maxP && pages ≤ limit then
       let extra := (pages - mem.pages) * pageSize
       let grown := mem.data ++ Array.replicate extra 0
       match copyBytesInto grown 0 bs with
