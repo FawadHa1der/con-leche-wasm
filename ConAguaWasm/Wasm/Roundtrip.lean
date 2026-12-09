@@ -18,15 +18,22 @@ namespace ConAguaWasm.Wasm
 /-! ## LEB128 roundtrip proofs -/
 
 theorem decodeULEB_encodeULEBAux :
-    ∀ (k n : Nat), n < 128 ^ (k + 1) →
-      ∀ rest, decodeULEB (encodeULEBAux k n ++ rest) = some (n, rest)
-  | 0, n, hn, rest => by
+    ∀ (k m n : Nat), n < 128 ^ (m + 1) → m ≤ k →
+      ∀ rest, decodeULEB (m + 1) (encodeULEBAux k n ++ rest) = some (n, rest)
+  | 0, 0, n, hn, _, rest => by
     have hlt : n < 128 := by simpa using hn
     simp only [encodeULEBAux, Nat.mod_eq_of_lt hlt, List.cons_append, List.nil_append, decodeULEB]
     have h1 : (UInt8.ofNat n).toNat = n := by
       rw [UInt8.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
     simp [h1, hlt]
-  | k + 1, n, hn, rest => by
+  | 0, _ + 1, _, _, hle, _ => by omega
+  | k + 1, 0, n, hn, _, rest => by
+    have hlt : n < 128 := by simpa using hn
+    simp only [encodeULEBAux, hlt, ↓reduceIte, List.cons_append, List.nil_append, decodeULEB]
+    have h1 : (UInt8.ofNat n).toNat = n := by
+      rw [UInt8.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
+    simp [h1, hlt]
+  | k + 1, m + 1, n, hn, hle, rest => by
     simp only [encodeULEBAux]
     split
     · rename_i hlt
@@ -40,21 +47,21 @@ theorem decodeULEB_encodeULEBAux :
         rw [UInt8.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
       have hnotlt : ¬ (n % 128 + 128 < 128) := by omega
       simp only [hval, hnotlt, ↓reduceIte]
-      have hdiv : n / 128 < 128 ^ (k + 1) := by
+      have hdiv : n / 128 < 128 ^ (m + 1) := by
         rw [Nat.pow_succ] at hn; omega
-      rw [decodeULEB_encodeULEBAux k (n / 128) hdiv rest]
+      rw [decodeULEB_encodeULEBAux k m (n / 128) hdiv (by omega) rest]
       simp only [bind, Option.bind, pure]
       congr 1; exact Prod.ext (by omega) rfl
 
 theorem decodeU32_encodeULEB {n : Nat} (hn : n < 2 ^ 32) (rest : List UInt8) :
     decodeU32 (encodeULEB n ++ rest) = some (n, rest) := by
-  have hlt : n < 128 ^ 11 := Nat.lt_trans hn (by decide)
-  simp [decodeU32, encodeULEB, decodeULEB_encodeULEBAux 10 n hlt, hn]
+  have hlt : n < 128 ^ 5 := Nat.lt_trans hn (by decide)
+  simp [decodeU32, encodeULEB, decodeULEB_encodeULEBAux 10 4 n hlt (by decide), hn]
 
 theorem decodeU64_encodeULEB {n : Nat} (hn : n < 2 ^ 64) (rest : List UInt8) :
     decodeU64 (encodeULEB n ++ rest) = some (n, rest) := by
-  have hlt : n < 128 ^ 11 := Nat.lt_trans hn (by decide)
-  simp [decodeU64, encodeULEB, decodeULEB_encodeULEBAux 10 n hlt, hn]
+  have hlt : n < 128 ^ 10 := Nat.lt_trans hn (by decide)
+  simp [decodeU64, encodeULEB, decodeULEB_encodeULEBAux 10 9 n hlt (by decide), hn]
 
 private theorem sleb_leaf_val {s : Int} (hr : -64 ≤ s ∧ s < 64) :
     (if (s % 128).toNat < 64 then ((s % 128).toNat : Int) else ((s % 128).toNat : Int) - 128) = s := by
@@ -65,9 +72,9 @@ private theorem sleb_leaf_val {s : Int} (hr : -64 ≤ s ∧ s < 64) :
     simp only [hge, ↓reduceIte]; omega
 
 theorem decodeSLEB_encodeSLEBAux :
-    ∀ (k : Nat) (s : Int), -(64 * (128 : Int) ^ k) ≤ s ∧ s < 64 * (128 : Int) ^ k →
-      ∀ rest, decodeSLEB (encodeSLEBAux k s ++ rest) = some (s, rest)
-  | 0, s, hrange, rest => by
+    ∀ (k m : Nat) (s : Int), -(64 * (128 : Int) ^ m) ≤ s ∧ s < 64 * (128 : Int) ^ m → m ≤ k →
+      ∀ rest, decodeSLEB (m + 1) (encodeSLEBAux k s ++ rest) = some (s, rest)
+  | 0, 0, s, hrange, _, rest => by
     simp only [Int.pow_zero, Int.mul_one] at hrange
     simp only [encodeSLEBAux, List.cons_append, List.nil_append, decodeSLEB]
     have hmod0 : 0 ≤ s % 128 ∧ s % 128 < 128 := by omega
@@ -75,7 +82,16 @@ theorem decodeSLEB_encodeSLEBAux :
       rw [UInt8.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
     have hlt128 : (s % 128).toNat < 128 := by omega
     simp only [hval, hlt128, ↓reduceIte, sleb_leaf_val hrange]
-  | k + 1, s, hrange, rest => by
+  | 0, _ + 1, _, _, hle, _ => by omega
+  | k + 1, 0, s, hrange, _, rest => by
+    simp only [Int.pow_zero, Int.mul_one] at hrange
+    simp only [encodeSLEBAux, hrange, and_self, ↓reduceIte, List.cons_append, List.nil_append, decodeSLEB]
+    have hmod0 : 0 ≤ s % 128 ∧ s % 128 < 128 := by omega
+    have hval : (UInt8.ofNat (s % 128).toNat).toNat = (s % 128).toNat := by
+      rw [UInt8.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
+    have hlt128 : (s % 128).toNat < 128 := by omega
+    simp only [hval, hlt128, ↓reduceIte, sleb_leaf_val hrange]
+  | k + 1, m + 1, s, hrange, hle, rest => by
     simp only [encodeSLEBAux]
     split
     · rename_i hr0
@@ -92,9 +108,9 @@ theorem decodeSLEB_encodeSLEBAux :
         rw [UInt8.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
       have hnotlt : ¬ ((s % 128).toNat + 128 < 128) := by omega
       simp only [hval, hnotlt, ↓reduceIte]
-      have hdiv : -(64 * (128 : Int) ^ k) ≤ s / 128 ∧ s / 128 < 64 * (128 : Int) ^ k := by
+      have hdiv : -(64 * (128 : Int) ^ m) ≤ s / 128 ∧ s / 128 < 64 * (128 : Int) ^ m := by
         rw [Int.pow_succ] at hrange; omega
-      rw [decodeSLEB_encodeSLEBAux k (s / 128) hdiv rest]
+      rw [decodeSLEB_encodeSLEBAux k m (s / 128) hdiv (by omega) rest]
       dsimp only [bind, Option.bind, pure]
       have hsum : (((s % 128).toNat + 128 : Nat) : Int) - 128 + 128 * (s / 128) = s := by omega
       rw [hsum]
@@ -108,11 +124,11 @@ theorem decodeSLEB32_encodeSLEB32 (v : UInt32) (rest : List UInt8) :
       (if v.toNat < 2 ^ 31 then (v.toNat : Int) else (v.toNat : Int) - 2 ^ 32) <
       ((2 ^ 31 : Nat) : Int) := by
     split <;> omega
-  have hbig : -(64 * (128 : Int) ^ 10) ≤
+  have hbig : -(64 * (128 : Int) ^ 4) ≤
       (if v.toNat < 2 ^ 31 then (v.toNat : Int) else (v.toNat : Int) - 2 ^ 32) ∧
       (if v.toNat < 2 ^ 31 then (v.toNat : Int) else (v.toNat : Int) - 2 ^ 32) <
-      64 * (128 : Int) ^ 10 := by omega
-  rw [decodeSLEB_encodeSLEBAux 10 _ hbig rest]
+      64 * (128 : Int) ^ 4 := by omega
+  rw [decodeSLEB_encodeSLEBAux 10 4 _ hbig (by decide) rest]
   simp only [bind, Option.bind, hrange, and_self, ↓reduceIte, pure, Option.some.injEq,
     Prod.mk.injEq, and_true]
   apply UInt32.toNat_inj.mp
@@ -133,11 +149,11 @@ theorem decodeSLEB64_encodeSLEB64 (v : UInt64) (rest : List UInt8) :
       (if v.toNat < 2 ^ 63 then (v.toNat : Int) else (v.toNat : Int) - 2 ^ 64) <
       ((2 ^ 63 : Nat) : Int) := by
     split <;> omega
-  have hbig : -(64 * (128 : Int) ^ 10) ≤
+  have hbig : -(64 * (128 : Int) ^ 9) ≤
       (if v.toNat < 2 ^ 63 then (v.toNat : Int) else (v.toNat : Int) - 2 ^ 64) ∧
       (if v.toNat < 2 ^ 63 then (v.toNat : Int) else (v.toNat : Int) - 2 ^ 64) <
-      64 * (128 : Int) ^ 10 := by omega
-  rw [decodeSLEB_encodeSLEBAux 10 _ hbig rest]
+      64 * (128 : Int) ^ 9 := by omega
+  rw [decodeSLEB_encodeSLEBAux 10 9 _ hbig (by decide) rest]
   simp only [bind, Option.bind, hrange, and_self, ↓reduceIte, pure, Option.some.injEq,
     Prod.mk.injEq, and_true]
   apply UInt64.toNat_inj.mp
@@ -437,6 +453,7 @@ def Func.BinWf (f : Func) : Prop :=
   f.typeIdx < 2 ^ 32 ∧
   f.locals.length < 2 ^ 32 ∧
   (∀ p ∈ f.locals, p.1 < 2 ^ 32) ∧
+  localCount f.locals < 2 ^ 32 ∧
   InstrsBinWf f.body ∧
   (encodeVec encodeLocalDecl f.locals ++ encodeInstrs f.body ++ [0x0B]).length < 2 ^ 32
 
@@ -481,15 +498,17 @@ theorem decodeLimits_encodeLimits {lim : Limits} (h : lim.BinWf) (rest : List UI
   | false =>
     obtain ⟨hmn, hmx⟩ := h
     dsimp only at hmn hmx
+    have hmn64 : mn < 2 ^ 64 := by simp at hmn; omega
     cases mx with
     | none =>
       simp only [decodeLimits, encodeLimits, List.cons_append, List.nil_append]
-      rw [decodeU32_encodeULEB hmn]; rfl
+      rw [decodeU64_encodeULEB hmn64]; rfl
     | some m =>
+      have hmx64 : m < 2 ^ 64 := by have hm := hmx m rfl; simp at hm; omega
       simp only [decodeLimits, encodeLimits, List.cons_append, List.nil_append, List.append_assoc]
-      rw [decodeU32_encodeULEB hmn]
+      rw [decodeU64_encodeULEB hmn64]
       simp only [bind, Option.bind]
-      rw [decodeU32_encodeULEB (hmx m rfl)]; rfl
+      rw [decodeU64_encodeULEB hmx64]; rfl
   | true =>
     obtain ⟨hmn, hmx⟩ := h
     dsimp only at hmn hmx
@@ -546,7 +565,7 @@ theorem decodeLocalDecl_encodeLocalDecl {p : Nat × ValType} (h : p.1 < 2 ^ 32) 
 
 theorem decodeCodeBody_encodeCode {f : Func} (h : f.BinWf) (rest : List UInt8) :
     decodeCodeBody (encodeCode f ++ rest) = some ((f.locals, f.body), rest) := by
-  obtain ⟨_, hll, hlp, hwb, hblen⟩ := h
+  obtain ⟨_, hll, hlp, hlc, hwb, hblen⟩ := h
   have hblen' : (encodeVec encodeLocalDecl f.locals ++ (encodeInstrs f.body ++ [0x0B])).length < 2 ^ 32 := by
     simpa [List.append_assoc] using hblen
   simp only [decodeCodeBody, encodeCode, List.append_assoc]
@@ -559,6 +578,8 @@ theorem decodeCodeBody_encodeCode {f : Func} (h : f.BinWf) (rest : List UInt8) :
   rw [decodeVec_encodeVec encodeLocalDecl decodeLocalDecl (fun p => p.1 < 2 ^ 32)
     (fun p hp r => decodeLocalDecl_encodeLocalDecl hp r) f.locals hll hlp]
   dsimp only []
+  have hnotge : ¬ (localCount f.locals ≥ 2 ^ 32) := by omega
+  simp only [hnotge, ↓reduceIte]
   have hfuel : (encodeInstrs f.body).length + 1 ≤ (encodeInstrs f.body ++ [0x0B]).length + 1 := by
     simp
   rw [decodeInstrsUntil_encodeInstrs _ f.body false 0x0B [] hwb hfuel (Or.inl rfl)]

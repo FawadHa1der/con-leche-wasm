@@ -140,7 +140,7 @@ private theorem helperFuncs_binWf (tab : L.Tab) (Lyt : WasmLayout) (p : L.Prog) 
     (hfns : 5 + 3 * tab.nb + 11 * tab.nw + p.length + 7 < 2 ^ 32)
     (hmp : progMaxParams p + 6 < 2 ^ 32) :
     ∀ f ∈ Lyt.helperFuncs,
-      f.typeIdx < 2 ^ 32 ∧ f.locals.length < 2 ^ 32 ∧ (∀ q ∈ f.locals, q.1 < 2 ^ 32) ∧
+      f.typeIdx < 2 ^ 32 ∧ f.locals.length ≤ 1 ∧ (∀ q ∈ f.locals, q.1 < 2 ^ 32) ∧
       InstrsBinWf f.body := by
   have hnbEq : Lyt.nb = tab.nb := by rw [hLyt]; rfl
   have hnwEq : Lyt.nw = tab.nw := by rw [hLyt]; rfl
@@ -819,7 +819,7 @@ private theorem driverFuncs_binWf {tab : L.Tab} {Lyt : WasmLayout} {fnTree : L.N
     (hp : ProgWasmWf tab fnTree p) (hcfg : DriverCfgWf tab fnTree p cfg)
     (hLyt : Lyt = driverLayout tab p cfg) {checkIdx : Nat} (hck : checkIdx < p.length) :
     ∀ f ∈ Driver.driverFuncs tab Lyt cfg checkIdx,
-      f.typeIdx < 2 ^ 32 ∧ f.locals.length < 2 ^ 32 ∧ (∀ q ∈ f.locals, q.1 < 2 ^ 32) ∧
+      f.typeIdx < 2 ^ 32 ∧ f.locals.length ≤ 1 ∧ (∀ q ∈ f.locals, q.1 < 2 ^ 32) ∧
       InstrsBinWf f.body := by
   have hnbEq : Lyt.nb = tab.nb := by rw [hLyt]; rfl
   have hnwEq : Lyt.nw = tab.nw := by rw [hLyt]; rfl
@@ -1028,7 +1028,16 @@ theorem compileCheckerModule_binWf {tab : L.Tab} {fnTree : L.NTree} {p : L.Prog}
       simp only [List.mem_append] at hf'
       rcases hf' with (hH | hP) | hD
       · obtain ⟨h1, h2, h3, h4⟩ := helperFuncs_binWf tab Lyt p _ hLyt hmems hglobs hfns hmp f hH
-        exact ⟨h1, h2, h3, h4, hblen⟩
+        have hlc : Wasm.localCount f.locals < 2 ^ 32 := by
+          cases hfl : f.locals with
+          | nil => simp [Wasm.localCount]
+          | cons q qs =>
+            cases qs with
+            | nil =>
+              have hq := h3 q (by simp [hfl])
+              simp [Wasm.localCount]; omega
+            | cons _ _ => simp [hfl] at h2
+        exact ⟨h1, by omega, h3, hlc, h4, hblen⟩
       · simp only [compileProgFns, List.mem_map] at hP
         obtain ⟨⟨fn, fd⟩, hmem, rfl⟩ := hP
         have hfw := hp.allFns fn fd hmem
@@ -1041,12 +1050,22 @@ theorem compileCheckerModule_binWf {tab : L.Tab} {fnTree : L.NTree} {p : L.Prog}
         refine ⟨by simp [compileFn, WasmLayout.tyVoid]; omega,
           by simp [compileFn],
           fun q hq => by simp [compileFn] at hq; subst hq; omega,
+          by simp [compileFn, Wasm.localCount]; omega,
           InstrsBinWf_append
             (compileStmt_binWf hp hLyt hnlLt fd.body none hsw (by simpa using hbodyLen))
             (zeroResFrom_binWf Lyt (by simp [WasmLayout.totalGlobals, WasmLayout.gBufPhase, WasmLayout.gSolLen]; omega) 0),
           hblen⟩
       · obtain ⟨h1, h2, h3, h4⟩ := driverFuncs_binWf hp hcfg hLyt hckLt f hD
-        exact ⟨h1, h2, h3, h4, hblen⟩
+        have hlc : Wasm.localCount f.locals < 2 ^ 32 := by
+          cases hfl : f.locals with
+          | nil => simp [Wasm.localCount]
+          | cons q qs =>
+            cases qs with
+            | nil =>
+              have hq := h3 q (by simp [hfl])
+              simp [Wasm.localCount]; omega
+            | cons _ _ => simp [hfl] at h2
+        exact ⟨h1, by omega, h3, hlc, h4, hblen⟩
     fnSecLen := hfSec
     codeSecLen := hcSec
     memsLen := by

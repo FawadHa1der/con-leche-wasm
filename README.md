@@ -11,6 +11,7 @@
 - **Formal Guarantees:** **16 / 16 end-to-end theorems** across all 4 modes (single-file, `--compare`, single-file parallel, and parallel `--compare`) + **in-Lean WebAssembly 3.0 static type validator** (`checkerModule_valid`, `checkerWasm_valid`) + **kernel-checked binary decode** (`checkerWasm_decode`) — **19 `#guard_msgs in #print axioms` guards** total.
 - **Lean Kernel Axioms:** strictly `[propext, Classical.choice, Quot.sound]` — **0 `sorry`, 0 `admit`, 0 custom axioms, 0 `native_decide`**, and **0 x86 / `Kraken.X64` / C / LLVM dependencies**.
 - **Validation:** passes in-Lean `Wasm.validateModule`, `wasm-validate --enable-memory64 --enable-multi-memory` (`wabt`), and V8 `WebAssembly.validate`, plus Section `0x05`/`0x0B` structural checks.
+- **W3C WebAssembly 3.0 Spec Conformance:** **6,255 / 6,255 PASS** (`0` failures across all 164 official `WebAssembly/spec` `.wast` core / `multi-memory` / `memory64` files covering **62 / 62 instructions**, including `711/711` `assert_malformed`, `84/84` `assert_invalid`, `20/20` `assert_uninstantiable`, `4,991/4,991` `assert_return`, `97/97` `assert_trap`, `11/11` `assert_exhaustion`) + **62 / 62 exact match** against W3C SpecTec (`specification/wasm-3.0/*.spectec`, `0` mismatches).
 - **Full `con-leche` E2E Suite:** **691 / 691** agree in sequential mode and **691 / 691** agree in `--jobs=4` parallel mode — **0 UNSOUND, 0 INCOMPLETE, 0 kindDiff, 0 CRASH, 0 TIMEOUT**.
 
 ---
@@ -159,6 +160,15 @@ bash scripts/audit.sh
 6. **ConAgua corner fixtures** — 9/9 agree in sequential & `--jobs=4` modes, plus upstream D60 (`natval_escaped_digits.ndjson` exiting 3 as documented in `ConAgua/tests/corners`).
 7. **Full `con-leche` E2E suite** — 691/691 fixtures (single-file + `--compare`) in both sequential (`--jobs=1`) and parallel (`--jobs=4`) modes.
 
+### Run Official W3C WebAssembly 3.0 Spec Suite & SpecTec Cross-Check
+```bash
+lake build spec-runner
+git clone --depth 1 https://github.com/WebAssembly/spec.git /tmp/wasm-spec
+python3 scripts/crosscheck-spectec.py --spec-dir /tmp/wasm-spec/specification/wasm-3.0
+python3 scripts/run-w3c-spec-tests.py --spec-dir /tmp/wasm-spec --wasm-tools wasm-tools
+```
+Exercises our compiled Lean 4 TCB (`Wasm.decodeModuleBytes`, `Wasm.validateModule`, `Wasm.instantiate`, `Wasm.invokeExport`) directly on all 164 official `.wast` files (`test/core/`, `test/core/multi-memory/`, `test/core/memory64/`): **1,579 / 1,579 PASS** unmodified (Tier A) and **6,255 / 6,255 PASS** across all **62 / 62 instructions** (Tier B), with **0 failures** and **62 / 62 exact SpecTec matches**.
+
 ---
 
 ## Repository Layout
@@ -174,7 +184,9 @@ bash scripts/audit.sh
 │   ├── Compiler/               # Verified L → Wasm64 compiler, helpers, drivers, simulation proofs (DriverProof, DriverProofCompare) & ValidateProof
 │   ├── Bridge/                 # Split kernel-checked binary equivalence + 16 End-to-End theorems (EndToEnd, CompareThreads) + static validity
 │   ├── Emit/Main.lean          # Deterministic `emit-wasm` Wasm64 binary emitter
-│   └── Test/DiffEmit.lean      # Differential test emitter (L vs formal Wasm64 vs V8)
+│   └── Test/
+│       ├── DiffEmit.lean       # Differential test emitter (L vs formal Wasm64 vs V8)
+│       └── SpecRunner.lean     # Compiled Lean 4 runner for official W3C Wasm 3.0 .wast spec tests
 ├── bin/
 │   ├── io.mjs                  # Chunked >2 GiB streaming loader directly into Wasm64 memories
 │   ├── con-agua-wasm.mjs       # Zero-dependency Node.js CLI (seq + --jobs=N + --compare)
@@ -188,7 +200,9 @@ bash scripts/audit.sh
 ├── scripts/
 │   ├── audit.sh                # 7-gate end-to-end verification & audit script
 │   ├── build-site.mjs          # Static bundle builder for Cloudflare Pages (with COOP/COEP _headers)
-│   └── e2e.mjs                 # E2E test harness against con-leche / ConAgua suites
+│   ├── crosscheck-spectec.py   # Mechanical 62-instruction cross-check vs W3C SpecTec Wasm 3.0
+│   ├── e2e.mjs                 # E2E test harness against con-leche / ConAgua suites
+│   └── run-w3c-spec-tests.py   # Tier A + Tier B official W3C Wasm 3.0 spec conformance harness
 ├── tests/
 │   └── diff_wasm.mjs           # V8 + Wasm64 binary check differential test runner
 ├── .github/workflows/

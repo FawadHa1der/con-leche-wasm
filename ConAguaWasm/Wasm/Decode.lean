@@ -17,48 +17,52 @@ namespace ConAguaWasm.Wasm
 
 /-! ## LEB128 decoding -/
 
-/-- Decode an unsigned LEB128 integer from the prefix of `bs`. -/
-def decodeULEB : List UInt8 → Option (Nat × List UInt8)
-  | [] => none
-  | b :: rest =>
+/-- Decode an unsigned LEB128 integer from the prefix of `bs` using at most `maxBytes` bytes
+    (matching WebAssembly 3.0 SpecTec `5.1-binary.values`: `ceil(N / 7)` bytes). -/
+def decodeULEB : Nat → List UInt8 → Option (Nat × List UInt8)
+  | 0, _ => none
+  | _, [] => none
+  | maxBytes + 1, b :: rest =>
     if b.toNat < 128 then
       some (b.toNat, rest)
     else do
-      let (hi, rem) ← decodeULEB rest
+      let (hi, rem) ← decodeULEB maxBytes rest
       return (b.toNat - 128 + hi * 128, rem)
 
-/-- Decode a Wasm `u32` (unsigned LEB128 value `< 2^32`). -/
+/-- Decode a Wasm `u32` (unsigned LEB128 value `< 2^32`, at most 5 bytes). -/
 def decodeU32 (bs : List UInt8) : Option (Nat × List UInt8) := do
-  let (n, rem) ← decodeULEB bs
+  let (n, rem) ← decodeULEB 5 bs
   if n < 2 ^ 32 then return (n, rem) else none
 
-/-- Decode a Wasm `u64` (unsigned LEB128 value `< 2^64`). -/
+/-- Decode a Wasm `u64` (unsigned LEB128 value `< 2^64`, at most 10 bytes). -/
 def decodeU64 (bs : List UInt8) : Option (Nat × List UInt8) := do
-  let (n, rem) ← decodeULEB bs
+  let (n, rem) ← decodeULEB 10 bs
   if n < 2 ^ 64 then return (n, rem) else none
 
-/-- Decode a signed LEB128 integer from the prefix of `bs`. -/
-def decodeSLEB : List UInt8 → Option (Int × List UInt8)
-  | [] => none
-  | b :: rest =>
+/-- Decode a signed LEB128 integer from the prefix of `bs` using at most `maxBytes` bytes
+    (matching WebAssembly 3.0 SpecTec `5.1-binary.values`: `ceil(N / 7)` bytes). -/
+def decodeSLEB : Nat → List UInt8 → Option (Int × List UInt8)
+  | 0, _ => none
+  | _, [] => none
+  | maxBytes + 1, b :: rest =>
     if b.toNat < 128 then
       let v : Int := if b.toNat < 64 then (b.toNat : Int) else (b.toNat : Int) - 128
       some (v, rest)
     else do
-      let (hi, rem) ← decodeSLEB rest
+      let (hi, rem) ← decodeSLEB maxBytes rest
       return ((b.toNat - 128 : Int) + 128 * hi, rem)
 
-/-- Decode a signed 32-bit LEB128 into `UInt32` (two's complement). -/
+/-- Decode a signed 32-bit LEB128 into `UInt32` (two's complement, at most 5 bytes). -/
 def decodeSLEB32 (bs : List UInt8) : Option (UInt32 × List UInt8) := do
-  let (s, rem) ← decodeSLEB bs
+  let (s, rem) ← decodeSLEB 5 bs
   if -((2 ^ 31 : Nat) : Int) ≤ s ∧ s < ((2 ^ 31 : Nat) : Int) then
     let u : Nat := if 0 ≤ s then s.toNat else (s + (2 ^ 32 : Int)).toNat
     return (UInt32.ofNat u, rem)
   else none
 
-/-- Decode a signed 64-bit LEB128 into `UInt64` (two's complement). -/
+/-- Decode a signed 64-bit LEB128 into `UInt64` (two's complement, at most 10 bytes). -/
 def decodeSLEB64 (bs : List UInt8) : Option (UInt64 × List UInt8) := do
-  let (s, rem) ← decodeSLEB bs
+  let (s, rem) ← decodeSLEB 10 bs
   if -((2 ^ 63 : Nat) : Int) ≤ s ∧ s < ((2 ^ 63 : Nat) : Int) then
     let u : Nat := if 0 ≤ s then s.toNat else (s + (2 ^ 64 : Int)).toNat
     return (UInt64.ofNat u, rem)
@@ -232,11 +236,11 @@ def decodeFuncType : List UInt8 → Option (FuncType × List UInt8)
 
 def decodeLimits : List UInt8 → Option (Limits × List UInt8)
   | 0x00 :: rest => do
-    let (mn, r1) ← decodeU32 rest
+    let (mn, r1) ← decodeU64 rest
     return ({ min := mn, max := none, is64 := false }, r1)
   | 0x01 :: rest => do
-    let (mn, r1) ← decodeU32 rest
-    let (mx, r2) ← decodeU32 r1
+    let (mn, r1) ← decodeU64 rest
+    let (mx, r2) ← decodeU64 r1
     return ({ min := mn, max := some mx, is64 := false }, r2)
   | 0x04 :: rest => do
     let (mn, r1) ← decodeU64 rest
@@ -286,10 +290,15 @@ def decodeLocalDecl (bs : List UInt8) : Option ((Nat × ValType) × List UInt8) 
   let (ty, r2) ← decodeValType r1
   return ((cnt, ty), r2)
 
+/-- Total number of locals declared in a function's compressed local list. -/
+def localCount (locs : List (Nat × ValType)) : Nat :=
+  locs.foldl (fun acc p => acc + p.1) 0
+
 def decodeCodeBody (bs : List UInt8) : Option ((List (Nat × ValType) × List Instr) × List UInt8) := do
   let (sz, r1) ← decodeU32 bs
   let (chunk, r2) ← takeExact sz r1
   let (locs, c1) ← decodeVec decodeLocalDecl chunk
+  if localCount locs ≥ 2 ^ 32 then none
   let (body, term, c2) ← decodeInstrsUntil (c1.length + 1) false c1
   if term == 0x0B && c2.isEmpty then
     return ((locs, body), r2)

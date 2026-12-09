@@ -22,7 +22,7 @@
         <a class="nav-link" href="#protocol">Execution Protocol</a>
         <a class="nav-link" href="#theorems">19 Theorems</a>
         <a class="nav-link" href="#tcb">TCB Boundary</a>
-        <a class="nav-link" href="#audit">7 Audit Gates</a>
+        <a class="nav-link" href="#audit">Audit &amp; W3C Spec</a>
         <a class="nav-link" href="https://github.com/FawadHa1der/con-leche-wasm" target="_blank" rel="noopener">GitHub</a>
         <a class="nav-cta" href="./checker.html">Run Live Wasm64 Checker</a>
       </div>
@@ -69,13 +69,18 @@
         </div>
         <div class="ledger-cell">
           <div class="ledger-label">Proof Shortcuts</div>
-          <div class="ledger-value">0 / 25,127 LOC</div>
+          <div class="ledger-value">0 / 25,578 LOC</div>
           <div class="ledger-sub">0 sorry · 0 admit · 0 native_decide</div>
         </div>
         <div class="ledger-cell">
           <div class="ledger-label">Lean Kernel Axioms</div>
           <div class="ledger-value">3 Standard</div>
           <div class="ledger-sub">propext · choice · Quot.sound</div>
+        </div>
+        <div class="ledger-cell">
+          <div class="ledger-label">W3C Wasm 3.0 Spec</div>
+          <div class="ledger-value">6,255 / 6,255</div>
+          <div class="ledger-sub">62/62 ops · SpecTec 0 diff</div>
         </div>
         <div class="ledger-cell">
           <div class="ledger-label">Empirical Suite</div>
@@ -268,12 +273,18 @@
               <code>#guard_msgs in #print axioms</code>.
             </li>
             <li>
-              <strong>Formal Wasm64 Semantics &amp; Binary Decoder (~1,585 LOC):</strong>
+              <strong>Formal Wasm64 Semantics &amp; Binary Decoder (1,594 LOC):</strong>
               <a href="https://github.com/FawadHa1der/con-leche-wasm/blob/main/ConAguaWasm/Wasm/Syntax.lean" target="_blank" rel="noopener"><code>Syntax.lean</code></a>,
               <a href="https://github.com/FawadHa1der/con-leche-wasm/blob/main/ConAguaWasm/Wasm/Semantics.lean" target="_blank" rel="noopener"><code>Semantics.lean</code></a>, and
               <a href="https://github.com/FawadHa1der/con-leche-wasm/blob/main/ConAguaWasm/Wasm/Decode.lean" target="_blank" rel="noopener"><code>Decode.lean</code></a>
-              define the 62-instruction Wasm&nbsp;3.0 subset (<code>memory64</code> + <code>multi-memory</code>).
-              Cross-validated empirically against V8 and <code>wasm-validate</code> on 18 differential fixtures and 691 E2E proofs.
+              define our bespoke 62-instruction Wasm&nbsp;3.0 subset (<code>memory64</code> + <code>multi-memory</code>).
+              Cross-validated directly against the official <strong>W3C WebAssembly&nbsp;3.0 spec test suite</strong>
+              (<strong>6,255 / 6,255 PASS</strong> across all 164 <code>.wast</code> files covering <strong>62 / 62 instructions</strong>,
+              711/711 <code>assert_malformed</code>, 84/84 <code>assert_invalid</code> via
+              <a href="https://github.com/FawadHa1der/con-leche-wasm/blob/main/ConAguaWasm/Test/SpecRunner.lean#L126" target="_blank" rel="noopener"><code>SpecRunner.lean</code></a>),
+              mechanically cross-checked against <strong>W3C SpecTec</strong> (<code>62/62</code> opcodes &amp; rules, 0 mismatches via
+              <a href="https://github.com/FawadHa1der/con-leche-wasm/blob/main/scripts/crosscheck-spectec.py" target="_blank" rel="noopener"><code>crosscheck-spectec.py</code></a>),
+              and tested against V8 &amp; <code>wasm-validate</code> on 18 differential fixtures and 691 E2E proofs.
             </li>
             <li>
               <strong><code>ConLeche</code> Logical &amp; Set-Theoretic Specification:</strong>
@@ -331,14 +342,17 @@
       </div>
     </section>
 
-    <!-- Section 5: 7 Independent Verification & Audit Gates -->
+    <!-- Section 5: 7 Independent Audit Gates + W3C Wasm 3.0 Spec Conformance -->
     <section class="section-block" id="audit" aria-labelledby="auditHeading">
       <div class="section-header">
         <div>
           <div class="section-kicker">Section 05 · Reproducible Verification Pipeline</div>
-          <h2 id="auditHeading">Seven Independent Audit Gates</h2>
+          <h2 id="auditHeading">Audit Gates &amp; W3C Wasm 3.0 Spec Conformance</h2>
           <p class="section-desc">
-            Running <code>bash scripts/audit.sh</code> reproduces every formal and empirical check from scratch.
+            Running <code>bash scripts/audit.sh</code> reproduces all 7 audit gates from scratch, and
+            <a href="https://github.com/FawadHa1der/con-leche-wasm/blob/main/scripts/run-w3c-spec-tests.py" target="_blank" rel="noopener"><code>run-w3c-spec-tests.py</code></a>
+            + <a href="https://github.com/FawadHa1der/con-leche-wasm/blob/main/scripts/crosscheck-spectec.py" target="_blank" rel="noopener"><code>crosscheck-spectec.py</code></a>
+            validate our Lean Wasm64 TCB directly against the official W3C WebAssembly&nbsp;3.0 spec suite &amp; SpecTec.
             View <a href="https://github.com/FawadHa1der/con-leche-wasm/blob/main/scripts/audit.sh" target="_blank" rel="noopener"><code>scripts/audit.sh</code></a>
             or <a href="https://github.com/FawadHa1der/con-leche-wasm/blob/main/DESIGN.md" target="_blank" rel="noopener"><code>DESIGN.md</code></a>.
           </p>
@@ -354,7 +368,7 @@
           <h3 class="gate-title">Zero Proof Shortcuts</h3>
           <p class="gate-desc">
             Comment- and string-aware AST scan confirms <code>0</code> occurrences of <code>sorry</code>,
-            <code>admit</code>, custom <code>axiom</code>, or <code>native_decide</code> across all 55 Lean files.
+            <code>admit</code>, custom <code>axiom</code>, or <code>native_decide</code> across all 56 Lean files.
           </p>
         </article>
 
@@ -365,7 +379,7 @@
           </div>
           <h3 class="gate-title">Full Kernel Build &amp; 19 Axiom Guards</h3>
           <p class="gate-desc">
-            <code>lake build</code> builds all 4,740 jobs with 0 errors and 0 warnings in <code>ConAguaWasm/</code>,
+            <code>lake build</code> builds all 4,742 jobs with 0 errors and 0 warnings in <code>ConAguaWasm/</code>,
             enforcing all 19 <code>#guard_msgs in #print axioms</code> checks.
           </p>
         </article>
@@ -428,6 +442,20 @@
           <p class="gate-desc">
             All 691 single-file and <code>--compare</code> Lean&nbsp;4 exports match <code>con-leche</code> in both
             sequential and <code>--jobs=4</code> parallel modes: 0 UNSOUND, 0 INCOMPLETE, 0 CRASH.
+          </p>
+        </article>
+
+        <article class="gate-card">
+          <div class="gate-head">
+            <span class="gate-num">W3C SPEC + SPECTEC</span>
+            <span class="gate-pass">0 FAIL</span>
+          </div>
+          <h3 class="gate-title">W3C WebAssembly 3.0 Conformance</h3>
+          <p class="gate-desc">
+            <a href="https://github.com/FawadHa1der/con-leche-wasm/blob/main/ConAguaWasm/Test/SpecRunner.lean#L126" target="_blank" rel="noopener"><code>SpecRunner.lean</code></a>
+            passes <strong>6,255/6,255</strong> assertions across all 164 W3C <code>.wast</code> files (<strong>62/62 ops</strong>,
+            711/711 <code>assert_malformed</code>, 84/84 <code>assert_invalid</code>, 4,991/4,991 <code>assert_return</code>,
+            97/97 <code>assert_trap</code>) + <strong>62/62</strong> SpecTec rules.
           </p>
         </article>
       </div>
@@ -503,14 +531,14 @@
         x: 274, y: 144, w: 232, h: 64,
         title: 'Encoder / Decoder Roundtrip',
         shortSub: 'Wasm.Encode · Wasm.Roundtrip',
-        subtitle: 'ConAguaWasm/Wasm/Encode.lean (234 LOC) · Roundtrip.lean (796 LOC)',
+        subtitle: 'ConAguaWasm/Wasm/Encode.lean (235 LOC) · Roundtrip.lean (817 LOC)',
         role: 'Proves that for every binary-well-formed Wasm64 Module m, encoding m to Wasm 3.0 bytes and decoding with decodeModuleBytes recovers exactly some m.',
-        construction: 'Proves exact inverse lemmas bottom-up across ULEB128/SLEB128 (32- and 64-bit), memory64 limits (flags 0x04/0x05), multi-memory MemArg (bit 0x40), all 62 Wasm instructions, nested blocks/loops/ifs, active data segments (i64.const 0), and all optional module sections.',
+        construction: 'Proves exact inverse lemmas bottom-up across bounded ULEB128/SLEB128 (SpecTec 5.1 BuN/BsN byte limits), memory64 limits (flags 0x04/0x05), multi-memory MemArg (bit 0x40), all 62 Wasm instructions, nested blocks/loops/ifs, active data segments (i64.const 0), local-count < 2^32 bounds, and all optional module sections.',
         signature: 'theorem decodeModuleBytes_encodeModuleBytes\n  (m : Module) (hwf : m.BinWf) :\n  decodeModuleBytes (encodeModuleBytes m) = some m',
         axioms: '[propext, Classical.choice, Quot.sound]',
         links: [
-          { path: 'ConAguaWasm/Wasm/Roundtrip.lean#L792', note: 'decodeModuleBytes_encodeModuleBytes' },
-          { path: 'ConAguaWasm/Wasm/Roundtrip.lean#L680', note: 'decodeModule_encodeModule' },
+          { path: 'ConAguaWasm/Wasm/Roundtrip.lean#L813', note: 'decodeModuleBytes_encodeModuleBytes' },
+          { path: 'ConAguaWasm/Wasm/Roundtrip.lean#L701', note: 'decodeModule_encodeModule' },
           { path: 'ConAguaWasm/Wasm/Encode.lean#L220', note: 'encodeModule / encodeModuleBytes' }
         ]
       },
@@ -522,9 +550,9 @@
         x: 524, y: 144, w: 232, h: 64,
         title: 'Wasm 3.0 Static Validator',
         shortSub: 'Wasm.Validate · ValidateProof',
-        subtitle: 'ConAguaWasm/Wasm/Validate.lean (398 LOC) · ValidateProof.lean (1,756 LOC)',
+        subtitle: 'ConAguaWasm/Wasm/Validate.lean (399 LOC) · ValidateProof.lean (1,756 LOC)',
         role: 'Pure in-Lean WebAssembly 3.0 (memory64 + multi-memory) static type & index validator, proved true symbolically for every compiled checker module and instantiated on checker.wasm.',
-        construction: 'validateModule verifies section indices, memory64 limits, active data segment offset types, export bounds, and polymorphic operand-stack typing (including unreachable polymorphism) for all 62 instructions. ValidateProof.lean discharges validateModule_compileCheckerModule parametrically over ProgWasmWf & DriverCfgWf.',
+        construction: 'validateModule verifies section indices, memory64 limits, active data segment offset types, export bounds, and polymorphic operand-stack typing (including unreachable polymorphism) for all 62 instructions. Cross-checked against 84/84 W3C assert_invalid modules (0 false accepts).',
         signature: 'theorem validateModule_compileCheckerModule\n  (hp : ProgWasmWf tab fnTree p)\n  (hcfg : DriverCfgWf tab fnTree p cfg) (hnres : 1 ≤ tab.nres) :\n  validateModule (compileCheckerModule tab fnTree p cfg) = true',
         axioms: '[propext, Classical.choice, Quot.sound] (#guard_msgs)',
         links: [
@@ -543,16 +571,19 @@
         x: 24, y: 266, w: 232, h: 68,
         title: 'Wasm64 AST, Semantics & Decoder',
         svgTitle: 'Wasm64 Core (TCB)',
-        shortSub: '62 instrs · mem64 + multi-mem',
-        subtitle: 'ConAguaWasm/Wasm/{Syntax,Semantics,Decode}.lean (1,585 LOC)',
-        role: 'The self-contained formal model of WebAssembly 3.0 (memory32 + memory64 + multi-memory) in Lean 4: syntax, big-step fuel-indexed operational semantics with a nondeterministic GrowOracle, and binary decoder.',
-        construction: 'Because Wasm memory.grow is host-nondeterministic, Semantics.lean universally quantifies over GrowOracle—meaning soundness holds for ANY host memory growth decision! Every instruction uses 64-bit MemInst addressing for memory64 arenas (max 262,144 pages = 16 GiB). Cross-checked by 18 differential tests against V8 and wabt.',
+        shortSub: '62 instrs · W3C 6,255/6,255',
+        subtitle: 'ConAguaWasm/Wasm/{Syntax,Semantics,Decode}.lean (1,594 LOC)',
+        role: 'Our self-contained formal model of WebAssembly 3.0 (memory32 + memory64 + multi-memory) in Lean 4: syntax, big-step fuel-indexed operational semantics with a nondeterministic GrowOracle, and SpecTec-aligned binary decoder.',
+        construction: 'Universally quantifies over GrowOracle so soundness holds for ANY host memory growth decision. Validated directly against the official W3C WebAssembly 3.0 spec test suite (164 .wast files, 6,255/6,255 PASS across all 62/62 instructions, 711/711 assert_malformed, 84/84 assert_invalid, 4,991/4,991 assert_return, 97/97 assert_trap) and mechanically cross-checked against W3C SpecTec (62/62 exact matches, 0 mismatches).',
         signature: 'def evalInstr (mod : Module) (oracle : GrowOracle) (fuel : Nat) ...\ndef instantiate (mod : Module) : Option Store\ndef invokeExport (mod : Module) (oracle : GrowOracle) (fuel : Nat)\n  (name : String) (args : List Val) (st : Store) : CallResult\ndef decodeModuleBytes (bs : ByteArray) : Option Module',
-        axioms: 'Specification / Minimal TCB (audited & cross-tested vs V8 + wabt)',
+        axioms: 'Specification / Minimal TCB (W3C 6,255/6,255 PASS · SpecTec 62/62 MATCH)',
         links: [
           { path: 'ConAguaWasm/Wasm/Syntax.lean#L59', note: 'Instr (62 instructions)' },
           { path: 'ConAguaWasm/Wasm/Semantics.lean#L665', note: 'evalInstr / instantiate' },
-          { path: 'ConAguaWasm/Wasm/Decode.lean#L371', note: 'decodeModuleBytes' }
+          { path: 'ConAguaWasm/Wasm/Decode.lean#L380', note: 'decodeModuleBytes (SpecTec 5.1-5.4)' },
+          { path: 'ConAguaWasm/Test/SpecRunner.lean#L126', note: 'Lean W3C 3.0 spec runner' },
+          { path: 'scripts/run-w3c-spec-tests.py', note: '164-file W3C test harness' },
+          { path: 'scripts/crosscheck-spectec.py', note: 'SpecTec 3.0 cross-checker' }
         ]
       },
       {

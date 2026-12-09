@@ -19,3 +19,7 @@ globs = ["ConAguaWasm", "ConAguaWasm.+"]
 [[lean_exe]]
 name = "emit-wasm"
 root = "ConAguaWasm.Emit.Main"
+
+[[lean_exe]]
+name = "spec-runner"
+root = "ConAguaWasm.Test.SpecRunner"
