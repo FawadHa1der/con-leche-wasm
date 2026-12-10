@@ -171,6 +171,19 @@ Exercises our compiled Lean 4 TCB (`Wasm.decodeModuleBytes`, `Wasm.validateModul
 
 ---
 
+## WebAssembly Semantics, Trust Assumptions & Future Community Semantics
+
+Lean’s kernel cannot directly observe a browser or Node.js/V8 executing `checker.wasm`. Instead, all 16 end-to-end theorems are proved **relative to a mathematical WebAssembly 3.0 rulebook written inside Lean** ([`ConAguaWasm/Wasm/Syntax.lean`](./ConAguaWasm/Wasm/Syntax.lean), [`Semantics.lean`](./ConAguaWasm/Wasm/Semantics.lean), [`Decode.lean`](./ConAguaWasm/Wasm/Decode.lean), 1,594 LOC) covering the exact 62 instructions emitted by our compiler—including wraparound integer arithmetic, unbounded-address bounds-checked little-endian loads/stores, structured `block`/`loop`/`br` unwinding, and nondeterministic `memory.grow` quantified over every host `GrowOracle`.
+
+- **Why a bespoke Lean 4 formalization today (and why not `WasmCert-Coq` directly)?**
+  Established mechanizations like `WasmCert-Coq` (`WasmCert-Rocq`) and `WasmCert-Isabelle` live in **Rocq/Coq** and **Isabelle/HOL** rather than Lean 4, and `WasmCert-Coq` currently formalizes Wasm 2.0 (+ subtyping/tail-call) without Wasm 3.0’s `memory64` + `multi-memory` required by `checker.wasm`’s 208 64-bit memories. Bridging `WasmCert-Coq` across provers would *enlarge* the TCB (trusting **both** Lean 4 and Rocq kernels, a cross-prover translator or unverified specification seam, and manual `memory64`/`multi-memory` extensions), while hand-porting it to Lean 4 still trusts the manual translation. Instead, we keep our Lean 4 TCB tiny (1,594 LOC) and validate it directly against **6,255 official W3C Wasm 3.0 spec assertions** and **W3C SpecTec (62/62 rules, 0 mismatches)**.
+- **Clean upgrade path once a community-approved Lean 4 Wasm 3.0 semantics is available:**
+  Once a standardized, community-approved Lean 4 WebAssembly 3.0 library (with `memory64`, `multi-memory`, and binary decoding—such as emerging Lean 4 Wasm 3.0 formalizations or a future W3C SpecTec → Lean 4 backend) is available, `con-agua-wasm` can adopt it **without rewriting any compiler or driver proofs**. We only need a single Lean 4 refinement bridge proving that (1) decoding `checkerWasmBytes` agrees under both decoders and (2) any accepting execution in the community semantics refines our 62-instruction `Wasm.invokeExport` for some `fuel` and `GrowOracle`—upgrading all 16 end-to-end theorems while keeping **only Lean 4’s single kernel** in the TCB.
+
+See [`DESIGN.md` §2.1](./DESIGN.md#21-bespoke-vs-established-wasm-semantics-wasmcert-coq-and-the-future-community-lean-4-upgrade-path) for the full TCB and trust-assumption analysis.
+
+---
+
 ## Repository Layout
 
 ```

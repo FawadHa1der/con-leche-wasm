@@ -277,7 +277,7 @@
               <a href="https://github.com/FawadHa1der/con-leche-wasm/blob/main/ConAguaWasm/Wasm/Syntax.lean" target="_blank" rel="noopener"><code>Syntax.lean</code></a>,
               <a href="https://github.com/FawadHa1der/con-leche-wasm/blob/main/ConAguaWasm/Wasm/Semantics.lean" target="_blank" rel="noopener"><code>Semantics.lean</code></a>, and
               <a href="https://github.com/FawadHa1der/con-leche-wasm/blob/main/ConAguaWasm/Wasm/Decode.lean" target="_blank" rel="noopener"><code>Decode.lean</code></a>
-              define our bespoke 62-instruction Wasm&nbsp;3.0 subset (<code>memory64</code> + <code>multi-memory</code>).
+              define the mathematical WebAssembly&nbsp;3.0 rulebook (62 instructions, <code>memory64</code> + <code>multi-memory</code>) inside Lean&nbsp;4.
               Cross-validated directly against the official <strong>W3C WebAssembly&nbsp;3.0 spec test suite</strong>
               (<strong>6,255 / 6,255 PASS</strong> across all 164 <code>.wast</code> files covering <strong>62 / 62 instructions</strong>,
               711/711 <code>assert_malformed</code>, 84/84 <code>assert_invalid</code> via
@@ -285,6 +285,10 @@
               mechanically cross-checked against <strong>W3C SpecTec</strong> (<code>62/62</code> opcodes &amp; rules, 0 mismatches via
               <a href="https://github.com/FawadHa1der/con-leche-wasm/blob/main/scripts/crosscheck-spectec.py" target="_blank" rel="noopener"><code>crosscheck-spectec.py</code></a>),
               and tested against V8 &amp; <code>wasm-validate</code> on 18 differential fixtures and 691 E2E proofs.
+              Once a community-approved Lean&nbsp;4 Wasm&nbsp;3.0 semantics (with <code>memory64</code> + <code>multi-memory</code>) is standardized,
+              it plugs in via a single refinement bridge without rewriting any compiler proofs
+              (see <a href="https://github.com/FawadHa1der/con-leche-wasm/blob/main/DESIGN.md" target="_blank" rel="noopener"><code>DESIGN.md</code> &sect;2.1</a>
+              for why <code>WasmCert-Coq</code> is not bridged cross-prover).
             </li>
             <li>
               <strong><code>ConLeche</code> Logical &amp; Set-Theoretic Specification:</strong>
@@ -574,7 +578,7 @@
         shortSub: '62 instrs · W3C 6,255/6,255',
         subtitle: 'ConAguaWasm/Wasm/{Syntax,Semantics,Decode}.lean (1,594 LOC)',
         role: 'Our self-contained formal model of WebAssembly 3.0 (memory32 + memory64 + multi-memory) in Lean 4: syntax, big-step fuel-indexed operational semantics with a nondeterministic GrowOracle, and SpecTec-aligned binary decoder.',
-        construction: 'Universally quantifies over GrowOracle so soundness holds for ANY host memory growth decision. Validated directly against the official W3C WebAssembly 3.0 spec test suite (164 .wast files, 6,255/6,255 PASS across all 62/62 instructions, 711/711 assert_malformed, 84/84 assert_invalid, 4,991/4,991 assert_return, 97/97 assert_trap) and mechanically cross-checked against W3C SpecTec (62/62 exact matches, 0 mismatches).',
+        construction: 'Universally quantifies over GrowOracle so soundness holds for ANY host memory growth decision. Validated directly against the official W3C WebAssembly 3.0 spec test suite (164 .wast files, 6,255/6,255 PASS across all 62/62 instructions, 711/711 assert_malformed, 84/84 assert_invalid, 4,991/4,991 assert_return, 97/97 assert_trap) and mechanically cross-checked against W3C SpecTec (62/62 exact matches, 0 mismatches). Once a community-approved Lean 4 Wasm 3.0 semantics (memory64 + multi-memory) is available, it drops in via a single refinement bridge without rewriting compiler proofs (see DESIGN.md §2.1).',
         signature: 'def evalInstr (mod : Module) (oracle : GrowOracle) (fuel : Nat) ...\ndef instantiate (mod : Module) : Option Store\ndef invokeExport (mod : Module) (oracle : GrowOracle) (fuel : Nat)\n  (name : String) (args : List Val) (st : Store) : CallResult\ndef decodeModuleBytes (bs : ByteArray) : Option Module',
         axioms: 'Specification / Minimal TCB (W3C 6,255/6,255 PASS · SpecTec 62/62 MATCH)',
         links: [
@@ -583,7 +587,8 @@
           { path: 'ConAguaWasm/Wasm/Decode.lean#L380', note: 'decodeModuleBytes (SpecTec 5.1-5.4)' },
           { path: 'ConAguaWasm/Test/SpecRunner.lean#L126', note: 'Lean W3C 3.0 spec runner' },
           { path: 'scripts/run-w3c-spec-tests.py', note: '164-file W3C test harness' },
-          { path: 'scripts/crosscheck-spectec.py', note: 'SpecTec 3.0 cross-checker' }
+          { path: 'scripts/crosscheck-spectec.py', note: 'SpecTec 3.0 cross-checker' },
+          { path: 'DESIGN.md', note: 'TCB, WasmCert-Coq & community Lean 4 upgrade path (§2.1)' }
         ]
       },
       {

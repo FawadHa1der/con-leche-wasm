@@ -29,7 +29,9 @@ flowchart TD
 To trust the verdicts of `checker.wasm`, you need only trust:
 1. **Lean 4's kernel** (standard axioms `[propext, Classical.choice, Quot.sound]` only — zero `sorry`, zero `admit`, zero custom axioms, zero `native_decide`, enforced by `#guard_msgs in #print axioms` on every top-level theorem).
 2. **`con-leche`'s kernel specification** (`ConLeche.Frontend.parseChunks`, `ConLeche.checkDeclsPure`, `ConLeche.SetTheory`, `ConLeche.IsModel`, `ConLeche.jsonWithTheoremFalse`).
-3. **Our WebAssembly 3.0 (`memory32` + `memory64` + `multi-memory`) formal semantics & binary decoder** (`ConAguaWasm/Wasm/{Syntax,Semantics,Decode}.lean`), cross-checked by:
+3. **Our WebAssembly 3.0 (`memory32` + `memory64` + `multi-memory`) formal semantics & binary decoder** (`ConAguaWasm/Wasm/{Syntax,Semantics,Decode}.lean`, 1,594 LOC), cross-checked by:
+   - the **official W3C WebAssembly 3.0 spec test suite** (`ConAguaWasm/Test/SpecRunner.lean` + `scripts/run-w3c-spec-tests.py`): **6,255 / 6,255 PASS** (`0` failures across all 164 `.wast` core / `multi-memory` / `memory64` files covering **62 / 62 instructions**, including `711/711` `assert_malformed`, `84/84` `assert_invalid`, `20/20` `assert_uninstantiable`, `4,991/4,991` `assert_return`, `97/97` `assert_trap`, `11/11` `assert_exhaustion`; `1,579/1,579` unmodified Tier A),
+   - a **mechanical W3C SpecTec cross-check** (`scripts/crosscheck-spectec.py` against `WebAssembly/spec/specification/wasm-3.0/*.spectec`): **62 / 62 exact matches** across opcodes, binary format rules (`5.1`–`5.4`), validation rules, and execution rules (`0` mismatches),
    - verified encoder/decoder roundtrip (`Wasm.Roundtrip`: `decodeModuleBytes (encodeModuleBytes m) = some m`),
    - in-Lean Wasm 3.0 static type/limit/mutability/export/data/alignment validator (`Wasm.Validate` + `ValidateProof.lean`: `validateModule checkerModule = true`),
    - dual independent external validators (`wasm-validate --enable-memory64 --enable-multi-memory` from `wabt` AND V8's `WebAssembly.validate`),
@@ -47,8 +49,37 @@ To trust the verdicts of `checker.wasm`, you need only trust:
 | `Wasm/Semantics.lean` | Deterministic big-step fuel-indexed operational semantics (`evalInstr`, `evalSeq`, `evalCall`, `instantiate`, `invokeExport`) parameterized by `GrowOracle : Nat → Nat → Nat → Bool`. Memory address/size/grow operations dispatch on `mem.is64`: `memory32` uses `Val.i32` (`maxPages32 = 65536`, OOM sentinel `0xFFFFFFFF`), while `memory64` uses native `Val.i64` (`maxPages64 = 2^48`, OOM sentinel `0xFFFFFFFFFFFFFFFF`). |
 | `Wasm/Validate.lean` | Complete WebAssembly 3.0 (`memory32` + `memory64` + `multi-memory`) static type, limits, global mutability, export uniqueness/bounds, data-segment addressing, natural alignment, and polymorphic unreachable stack validator (`validateModule : Module → Bool`). |
 | `Wasm/Encode.lean` | Standards-compliant Wasm 3.0 binary encoder: `encodeULEB` / `encodeSLEB32` / `encodeSLEB64`, `Limits` flags (`0x00`/`0x01` for `memory32`, `0x04`/`0x05` for `memory64`, with 64-bit ULEB128 limits), multi-memory `memarg` encoding (`align \| 0x40` followed by `memIdx` when `memIdx ≠ 0`, 64-bit ULEB128 offset), active data segments with `i32.const` (`0x41`) or `i64.const` (`0x42`) offset expressions according to `is64`, and all standard sections. |
-| `Wasm/Decode.lean` | Total parser for Wasm 3.0 (`memory32` + `memory64` + `multi-memory`) binary modules (`decodeModuleBytes : ByteArray → Option Module`). |
+| `Wasm/Decode.lean` | Total parser for Wasm 3.0 (`memory32` + `memory64` + `multi-memory`) binary modules (`decodeModuleBytes : ByteArray → Option Module`), matching W3C SpecTec `5.1`–`5.4` (LEB128 byte-length bounds `5`/`10`, 64-bit `memory32` limit decoding, `< 2^32` total locals guard). |
 | `Wasm/Roundtrip.lean` | Complete formal proof of `decodeModuleBytes_encodeModuleBytes : decodeModuleBytes (encodeModuleBytes m) = some m` covering both `is64 = false` and `is64 = true` (zero `sorry`, zero `native_decide`). |
+
+### 2.1 Bespoke vs. Established Wasm Semantics, `WasmCert-Coq`, and the Future Community Lean 4 Upgrade Path
+
+#### What “Wasm Semantics” Means Here
+Lean’s kernel cannot directly observe a browser or Node.js/V8 executing `checker.wasm`. Instead, our end-to-end soundness theorems are proved **relative to a mathematical rulebook of WebAssembly written inside Lean**:
+- **`Wasm/Decode.lean`** defines how raw `.wasm` bytes parse into a `Wasm.Module`,
+- **`Wasm/Validate.lean`** defines static well-typedness and index/limit checks, and
+- **`Wasm/Semantics.lean`** defines what every instruction does to the operand stack, locals, globals, and linear memories (including wraparound arithmetic mod `2^32`/`2^64`, unbounded effective-address bounds checks with `TRAP`, little-endian byte loads/stores, structured `block`/`loop`/`br` unwinding, and nondeterministic `memory.grow` modeled via `∀ oracle : GrowOracle`).
+
+Because Lean only checks that our proofs obey *our* rulebook, any discrepancy between our rulebook and the W3C WebAssembly 3.0 standard would be a specification bug in the TCB. We mitigate this by keeping our subset minimal (62 instructions, 1,594 LOC), cross-checking all 62 instructions against **W3C SpecTec** (`0` mismatches), and executing **6,255 official W3C WebAssembly 3.0 spec tests** directly through our compiled Lean TCB (`6,255 / 6,255 PASS`, `0` failures).
+
+#### Why Not Import `WasmCert-Coq` (`WasmCert-Rocq`) Directly — and Its Trust Assumptions
+`WasmCert-Coq` (now `WasmCert-Rocq`) and `WasmCert-Isabelle` are the most widely audited mechanized WebAssembly specifications, alongside the W3C’s own **SpecTec** DSL. However, `WasmCert-Coq` cannot simply be imported into `con-agua-wasm` today for two concrete reasons:
+1. **Different proof assistant and logic:** `ConAgua` and `ConLeche` are mechanized in **Lean 4**, whereas `WasmCert-Coq` is mechanized in **Rocq (Coq)** (a separate kernel and type theory).
+2. **Missing Wasm 3.0 `memory64` + `multi-memory` support:** `WasmCert-Coq` currently formalizes Wasm 2.0 (+ GC subtyping / tail-call), not Wasm 3.0’s `memory64` and `multi-memory` features required by `checker.wasm`’s 208 64-bit linear memories.
+
+Attempting to bridge `WasmCert-Coq` anyway would introduce significant **additional trust assumptions** rather than shrinking the TCB:
+- **Manual Rocq → Lean 4 port:** Hand-translating `WasmCert-Coq` into Lean 4 and manually adding `memory64`/`multi-memory` does not eliminate human translation trust — you would still trust the unverified port and the hand-written Wasm 3.0 extensions, just as you audit `ConAguaWasm/Wasm/` today.
+- **Cross-prover split or proof translation (Lean 4 ↔ Rocq):** Proving the Wasm compiler in Rocq against `WasmCert-Coq` while keeping `ConAgua`/`ConLeche` in Lean 4 (or translating terms via a logical framework) **expands** the TCB to include:
+  1. **Both** the Lean 4 kernel **and** the Rocq kernel,
+  2. An unverified **cross-prover glue seam or translator** asserting that Lean’s `L.Checker.checkerProgI` / `checker.wasm` bytes and Rocq’s definitions mean the exact same object,
+  3. Joint consistency of Lean’s classical/quotient axioms (`propext`, `Classical.choice`, `Quot.sound`) combined with Rocq’s logic, plus any unverified `memory64`/`multi-memory` extension added to `WasmCert-Coq`.
+
+#### Drop-In Upgrade Path Once a Community-Approved Lean 4 Wasm 3.0 Semantics Exists
+Native Lean 4 WebAssembly 3.0 formalizations (e.g., emerging academic Lean 4 mechanizations such as WasmPi and Talos, or a future official W3C SpecTec → Lean 4 backend) are under active development. Once a stable, community-approved Lean 4 WebAssembly 3.0 library (with `memory64`, `multi-memory`, and binary decoding) is available, **`con-agua-wasm` can adopt it without rewriting any compiler or driver proofs** via a single refinement bridge module inside Lean 4:
+1. **AST embedding & decoder agreement:** Map our 62-instruction `Wasm.Module` into `StdWasm.Module` (`embed`) and prove that `StdWasm.decode checkerWasmBytes = some (embed checkerModule)`.
+2. **62-instruction execution refinement:** Prove that any accepting execution of `embed checkerModule` under `StdWasm`’s operational semantics implies there exist `fuel` and `oracle : GrowOracle` such that `Wasm.invokeExport checkerModule oracle fuel` reaches the identical accepting outcome.
+
+Composing that single Lean 4 bridge theorem with `Bridge/EndToEnd.lean` and `Bridge/CompareThreads.lean` immediately restates all 16 end-to-end soundness theorems directly against the community-approved Lean 4 Wasm 3.0 semantics—while keeping **only Lean 4’s single kernel** in the TCB.
 
 ---
 
