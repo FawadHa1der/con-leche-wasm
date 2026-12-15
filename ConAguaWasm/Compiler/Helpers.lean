@@ -323,6 +323,99 @@ def mkFnLen64t (j : Nat) : Func where
       [.global_get (Lyt.gLen (Lyt.memWord j))]
   ]
 
+/-- Demand-grow `memStack` to hold at least `needWords` (`local 0`) 64-bit words.
+    Sets `gStatus := 1` (clean resource exhaustion) if `needWords > capWords` or host `memory.grow` fails. -/
+def mkFnStackGrow : Func where
+  typeIdx := Lyt.tyVoid 1
+  locals := [(3, .i64)]
+  -- local 0 = needWords, local 1 = curPages, local 2 = needPages, local 3 = wantPages
+  body := [
+    .local_get 0, .i64_const (UInt64.ofNat capWords), .i64_gt_u,
+    .if_ .empty [.i32_const 1, .global_set Lyt.gStatus, .ret] [],
+    .memory_size Lyt.memStack, .local_tee 1,
+    .i64_const 13, .i64_shl,
+    .local_get 0, .i64_ge_u,
+    .if_ .empty [.ret] [],
+    -- Here curPages * 8192 < needWords <= capWords, so needWords >= 1
+    .local_get 0, .i64_const 1, .i64_sub, .i64_const 13, .i64_shr_u,
+    .i64_const 1, .i64_add, .local_set 2,
+    -- Amortized target: wantPages = curPages + min(curPages, 256)
+    .local_get 1,
+    .local_get 1, .i64_const 256, .i64_lt_u,
+    .if_ (.val .i64) [.local_get 1] [.i64_const 256],
+    .i64_add, .local_set 3,
+    -- Clamp wantPages <= capPages
+    .local_get 3, .i64_const (UInt64.ofNat capPages), .i64_gt_u,
+    .if_ .empty [.i64_const (UInt64.ofNat capPages), .local_set 3] [],
+    -- Ensure wantPages >= needPages
+    .local_get 3, .local_get 2, .i64_lt_u,
+    .if_ .empty [.local_get 2, .local_set 3] [],
+    -- Try amortized grow; on -1 fall back to minimal grow; on -1 set gStatus := 1
+    .local_get 3, .local_get 1, .i64_sub,
+    .memory_grow Lyt.memStack,
+    .i64_const 0xFFFFFFFFFFFFFFFF, .i64_eq,
+    .if_ .empty [
+      .local_get 2, .local_get 1, .i64_sub,
+      .memory_grow Lyt.memStack,
+      .i64_const 0xFFFFFFFFFFFFFFFF, .i64_eq,
+      .if_ .empty [.i32_const 1, .global_set Lyt.gStatus] []
+    ] []
+  ]
+
+/-- Iterative `call_indirect` trampoline `(entryIdx : i64) -> ()`.
+    Pushes a root activation frame of `3 + Lyt.maxLocals` words onto `memStack` (leaving
+    argument slots `[3 ..]` intact for callers that pre-populated parameters) and loops
+    dispatching frames through `table 0` in strictly O(1) host Wasm call-stack depth. -/
+def mkFnTrampoline : Func where
+  typeIdx := Lyt.tyVoid 1
+  locals := [(2, .i64)]
+  -- local 0 = entryIdx, local 1 = fpBytes (gFP << 3), local 2 = callerFn
+  body := [
+    -- Grow memStack to hold root frame (3 + Lyt.maxLocals words)
+    .i64_const (UInt64.ofNat (3 + Lyt.maxLocals)), .call Lyt.fnStackGrow,
+    .global_get Lyt.gStatus, .if_ .empty [.ret] [],
+    -- Write root sentinel header at memStack[0..2]
+    .i64_const 0, .i64_const 0xFFFFFFFFFFFFFFFF,
+    .i64_store { align := 3, memIdx := Lyt.memStack, offset := 0 },
+    .i64_const 0, .i64_const 0,
+    .i64_store { align := 3, memIdx := Lyt.memStack, offset := 8 },
+    .i64_const 0, .i64_const 0,
+    .i64_store { align := 3, memIdx := Lyt.memStack, offset := 16 },
+    -- Initialize trampoline frame registers
+    .i64_const 0, .global_set Lyt.gFP,
+    .i64_const (UInt64.ofNat (3 + Lyt.maxLocals)), .global_set Lyt.gSP,
+    .local_get 0, .global_set Lyt.gCurFn,
+    .i64_const 0, .global_set Lyt.gCurPC,
+    -- Iterative dispatch loop: O(1) host Wasm call stack depth
+    .block .empty [
+      .loop .empty [
+        .i64_const 0, .global_set Lyt.gAction,
+        .global_get Lyt.gCurFn, .i32_wrap_i64,
+        .call_indirect (Lyt.tyVoid 0) 0,
+        -- Propagate abort (2) or exhaustion (1) immediately in O(1)
+        .global_get Lyt.gStatus, .if_ .empty [.ret] [],
+        -- If callee suspended on a child call (gAction != 0), dispatch child
+        .global_get Lyt.gAction, .i64_const 0, .i64_ne, .br_if 0,
+        -- Otherwise current frame returned: read caller header at memStack[gFP * 8]
+        .global_get Lyt.gFP, .i64_const 3, .i64_shl, .local_tee 1,
+        .i64_load { align := 3, memIdx := Lyt.memStack, offset := 0 },
+        .local_tee 2,
+        -- Sentinel 0xFFFFFFFFFFFFFFFF means root frame returned -> exit loop
+        .i64_const 0xFFFFFFFFFFFFFFFF, .i64_eq, .br_if 1,
+        -- Pop frame and resume caller
+        .local_get 2, .global_set Lyt.gCurFn,
+        .local_get 1,
+        .i64_load { align := 3, memIdx := Lyt.memStack, offset := 8 },
+        .global_set Lyt.gCurPC,
+        .global_get Lyt.gFP, .global_set Lyt.gSP,
+        .local_get 1,
+        .i64_load { align := 3, memIdx := Lyt.memStack, offset := 16 },
+        .global_set Lyt.gFP,
+        .br 0
+      ]
+    ]
+  ]
+
 /-- Complete list of helper functions (indices `0 .. Lyt.helperCount - 1`). -/
 def helperFuncs : List Func :=
   [Lyt.mkFnMulhi, Lyt.mkFnLdRom, Lyt.mkFnLdRom8x8, Lyt.mkFnLdRomSlice, Lyt.mkFnLdRom8x8Slice] ++
@@ -339,7 +432,8 @@ def helperFuncs : List Func :=
   (List.range Lyt.nw).map Lyt.mkFnLd32t ++
   (List.range Lyt.nw).map Lyt.mkFnSt32t ++
   (List.range Lyt.nw).map Lyt.mkFnLd32ht ++
-  (List.range Lyt.nw).map Lyt.mkFnLen64t
+  (List.range Lyt.nw).map Lyt.mkFnLen64t ++
+  [Lyt.mkFnStackGrow, Lyt.mkFnTrampoline]
 
 theorem helperFuncs_length : Lyt.helperFuncs.length = Lyt.helperCount := by
   simp [helperFuncs, helperCount, wordFnBase]

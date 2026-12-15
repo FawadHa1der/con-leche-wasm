@@ -78,3 +78,24 @@ for (const tc of cases) {
   passed++;
 }
 console.log(`V8 differential execution: ALL ${passed}/${cases.length} cases matched L.run == Wasm.runModuleBytes == V8!`);
+
+// Deep-recursion stress test directly on V8's default ~1 MiB host call stack:
+// depth 100,000+ would immediately throw RangeError on a recursive Wasm module.
+const deepTests = [
+  { fn: 'sum_rec', args: [100000n], expected: `ok:${(100000n * 100001n) / 2n}` },
+  { fn: 'even_rec', args: [100000n], expected: 'ok:1' },
+  { fn: 'even_rec', args: [100001n], expected: 'ok:0' },
+  { fn: 'rec_mix', args: [50000n, 3n], expected: `ok:${(50000n * 50001n) / 2n + 50000n * 3n + 3n}` },
+  { fn: 'rec_mix', args: [50000n, 99n], expected: `abort:${0xABCDn}` },
+];
+for (const dt of deepTests) {
+  const inst = new WebAssembly.Instance(mod);
+  const res = BigInt.asUintN(64, inst.exports[dt.fn](...dt.args));
+  const st = inst.exports.status.value;
+  const actual = st === 0 ? `ok:${res}` : st === 2 ? `abort:${res}` : `status:${st}:${res}`;
+  if (actual !== dt.expected) {
+    console.error(`FAIL deep ${dt.fn}(${dt.args.join(', ')}): V8=${actual} != expected=${dt.expected}`);
+    process.exit(1);
+  }
+}
+console.log(`V8 iterative deep-recursion stress (depth 50,000-100,001 on default main thread): ALL ${deepTests.length}/${deepTests.length} PASSED!`);

@@ -14,7 +14,8 @@ REPO = pathlib.Path(__file__).resolve().parent.parent
 EXPECTED_SPECTEC = {
     "unreachable": "UNREACHABLE", "nop": "NOP",
     "block": "BLOCK bt in*", "loop": "LOOP bt in*", "if_": "IF bt in* ELSE eps",
-    "br": "BR l", "br_if": "BR_IF l", "ret": "RETURN", "call": "CALL x", "drop": "DROP",
+    "br": "BR l", "br_if": "BR_IF l", "ret": "RETURN", "call": "CALL x",
+    "call_indirect": "CALL_INDIRECT x (_IDX y)", "drop": "DROP",
     "local_get": "LOCAL.GET x", "local_set": "LOCAL.SET x", "local_tee": "LOCAL.TEE x",
     "global_get": "GLOBAL.GET x", "global_set": "GLOBAL.SET x",
     "i64_load": "LOAD I64 x ao", "i32_load8_u": "LOAD I32 (`8 _ U) x ao",
@@ -39,7 +40,7 @@ EXPECTED_SPECTEC = {
     "i64_shl": "BINOP I64 SHL", "i64_shr_u": "BINOP I64 SHR U",
     "i32_wrap_i64": "CVTOP I32 I64 WRAP", "i64_extend_i32_u": "CVTOP I64 I32 EXTEND U",
 }
-assert len(EXPECTED_SPECTEC) == 62
+assert len(EXPECTED_SPECTEC) == 63
 
 def main():
     ap = argparse.ArgumentParser()
@@ -135,31 +136,37 @@ def main():
     failures += op_bad
     print(f"  {len(lean_decode_ops) - op_bad}/{len(lean_decode_ops)} opcodes EXACT MATCH")
 
-    print("\n=== [2/4] 62/62 Constructor Completeness (Decode + Encode + Validate + Semantics) ===")
+    print("\n=== [2/4] 63/63 Constructor Completeness (Decode + Encode + Validate + Semantics) ===")
     miss = 0
     for ctor in EXPECTED_SPECTEC:
         if not ((ctor in lean_decode_ops.values()) and (ctor in lean_encode_ops) and (ctor in val_arms) and (ctor in sem_arms)):
             print(f"  MISSING {ctor}")
             miss += 1
     failures += miss
-    print(f"  {62 - miss}/62 constructors handled across all 4 modules")
+    print(f"  {63 - miss}/63 constructors handled across all 4 modules")
 
     print("\n=== [3/4] Binary Format Rules (SpecTec 5.1 / 5.2 / 5.4 vs Decode.lean) ===")
-    lim_sec = decode_txt[decode_txt.find("def decodeLimits"):decode_txt.find("def decodeConstInit")]
+    lim_sec = decode_txt[decode_txt.find("def decodeLimits"):decode_txt.find("def decodeTable")]
+    tbl_sec = decode_txt[decode_txt.find("def decodeTable"):decode_txt.find("def decodeConstInit")]
     memarg_sec = decode_txt[decode_txt.find("def decodeMemArg"):decode_txt.find("def decodeInstrsUntil")]
+    elem_sec = decode_txt[decode_txt.find("def decodeElemSeg"):decode_txt.find("def decodeLocalDecl")]
     data_sec = decode_txt[decode_txt.find("def decodeDataSeg"):decode_txt.find("def decodeOptSection")]
     mod_sec = decode_txt[decode_txt.find("def decodeModule "):]
     bin_checks = [
         ("5.1 BuN/BsN LEB128 max byte length (5 for 32-bit, 10 for 64-bit)",
          all(k in decode_txt for k in ("decodeULEB 5", "decodeULEB 10", "decodeSLEB 5", "decodeSLEB 10"))),
         ("5.2 Blimits 0x00/0x01/0x04/0x05 all decode Bu64", lim_sec.count("decodeU64") == 6),
+        ("5.2 Btabletype funcref (0x70) + Blimits (table32)",
+         all(k in tbl_sec for k in ("0x70 :: rest", "decodeLimits rest", "if lim.is64 then none"))),
         ("5.3 Bmemarg multi-memory bit 6 (0x40) + Bu64 offset",
          all(k in memarg_sec for k in ("flags < 64", "flags < 128", "decodeU64"))),
+        ("5.4 Belem active modes 0 (table 0) & 2 (tableidx) with i32 const + funcidx vec",
+         all(k in elem_sec for k in ("0x00 :: 0x41", "0x02 :: rest", "decodeVec decodeU32"))),
         ("5.4 Bfunc total locals < 2^32", "if localCount locs ≥ 2 ^ 32 then none" in decode_txt),
         ("5.4 Bdata active modes 0 (mem 0) & 2 (memidx) with i32/i64 const",
          all(k in data_sec for k in ("0x00 :: 0x41", "0x00 :: 0x42", "0x02 :: rest"))),
-        ("5.4 Bmodule section IDs & order (0x01,0x03,0x05,0x06,0x07,0x0A,0x0B)",
-         all(f"decodeOptSection 0x{s:02X}" in mod_sec for s in (1, 3, 5, 6, 7, 10, 11))),
+        ("5.4 Bmodule section IDs & order (0x01,0x03,0x04,0x05,0x06,0x07,0x09,0x0A,0x0B)",
+         all(f"decodeOptSection 0x{s:02X}" in mod_sec for s in (1, 3, 4, 5, 6, 7, 9, 10, 11))),
     ]
     for label, ok in bin_checks:
         print(f"  [{'MATCH' if ok else 'DIFF '}] {label}")
@@ -186,6 +193,9 @@ def main():
          all(k in vm_sec for k in ("m.align ≤ maxAlign", "m.offset < 2 ^ 64", "m.offset < 2 ^ 32"))),
         ("Validate.lean stack polymorphism after unreachable / br / return",
          all("poly := true" in val_arms[op] for op in ("unreachable", "br", "ret"))),
+        ("Validate.lean & Semantics.lean call_indirect (table bounds, null/type check, dynamic dispatch)",
+         all(k in val_arms["call_indirect"] for k in ("ctx.tables[tableIdx]?", "ctx.types[typeIdx]?", "memAddrType lim.is64"))
+         and all(k in sem_arms["call_indirect"] for k in ("st.tables[tableIdx]?", "tbl[elemIdx.toNat]?", "actualFt == expectedFt"))),
         (f"Non-commutative binop/relop operand order ({nc_ok}/18 ops)", nc_ok == 18),
         (f"Store stack order & memory64 address check ({st_ok}/4 ops)", st_ok == 4),
         (f"Load memory64 address check & unbounded ea = addr + offset ({ld_ok}/4 ops)", ld_ok == 4),

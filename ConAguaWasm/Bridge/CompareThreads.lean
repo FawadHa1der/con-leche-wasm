@@ -38,6 +38,7 @@ import ConRon.Bridge.Checker.Install
 import ConAguaWasm.Bridge.EndToEnd
 import ConAguaWasm.Compiler.DriverProofCompare
 import ConAguaWasm.Compiler.ValidateProof
+import ConAguaWasm.Compiler.CallDepthProof
 
 /-!
 # End-to-End Parallel `--compare` & Wasm 3.0 Static Validation Theorems for Committed `checker.wasm`
@@ -1636,6 +1637,28 @@ theorem checkerWasm_valid :
     ∃ mod, Wasm.decodeModuleBytes checkerWasmBytes = some mod ∧ Wasm.validateModule mod = true :=
   ⟨checkerModule, checkerWasm_decode, checkerModule_valid⟩
 
+/-! ## Part 6: Statically Bounded Host Wasm Call-Stack Depth (O(1) Iterative Guarantee) -/
+
+/-- Every exported function of `checkerModule` (`ca_start`, `ca_start_c`, `ca_start_a`,
+    `ca_start_ac`, `ca_check_b`) has statically bounded host Wasm call-stack depth
+    `≤ maxDirectRank + 4` (= 17 nested calls, i.e. at most 18 host frames including entry)
+    across BOTH `.call` and `.call_indirect`. -/
+theorem checkerModule_bounded_call_depth :
+    ∀ exp ∈ checkerModule.exports, ∀ idx, exp.desc = .func idx →
+      HasMaxCallDepth checkerModule (maxDirectRank + 4) idx :=
+  compileCheckerModule_bounded_call_depth
+    checkerProgI_wasmWf checkerDriverCfg_wf.rankWf
+    checkerDriverCfg_wf.outDom checkerDriverCfg_wf.hdrfDom checkerDriverCfg_wf.frozenDom
+
+/-- The committed `checker.wasm` binary decodes to a module where every exported entrypoint has
+    statically bounded host Wasm call-stack depth `≤ maxDirectRank + 4` (= 17 nested calls /
+    ≤ 18 host frames) regardless of input proof size or recursion depth. -/
+theorem checkerWasm_bounded_call_depth :
+    ∃ mod, Wasm.decodeModuleBytes checkerWasmBytes = some mod ∧
+      ∀ exp ∈ mod.exports, ∀ idx, exp.desc = .func idx →
+        HasMaxCallDepth mod (maxDirectRank + 4) idx :=
+  ⟨checkerModule, checkerWasm_decode, checkerModule_bounded_call_depth⟩
+
 /-! ## Axiom audit guards (ZERO custom axioms, ZERO `sorry`, ZERO `native_decide`) -/
 
 /-- info: 'ConAguaWasm.Bridge.checkerWasm_compare_threads_accept' depends on axioms: [propext, Classical.choice, Quot.sound] -/
@@ -1655,5 +1678,8 @@ theorem checkerWasm_valid :
 
 /-- info: 'ConAguaWasm.Bridge.checkerWasm_valid' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms checkerWasm_valid
+
+/-- info: 'ConAguaWasm.Bridge.checkerWasm_bounded_call_depth' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms checkerWasm_bounded_call_depth
 
 end ConAguaWasm.Bridge

@@ -98,6 +98,7 @@ def encodeInstr : Instr → List UInt8
   | .br_if l => [0x0D] ++ encodeULEB l
   | .ret => [0x0F]
   | .call fnIdx => [0x10] ++ encodeULEB fnIdx
+  | .call_indirect typeIdx tableIdx => [0x11] ++ encodeULEB typeIdx ++ encodeULEB tableIdx
   | .drop => [0x1A]
   | .local_get idx => [0x20] ++ encodeULEB idx
   | .local_set idx => [0x21] ++ encodeULEB idx
@@ -170,6 +171,9 @@ def encodeLimits (lim : Limits) : List UInt8 :=
   | true,  none    => [0x04] ++ encodeULEB lim.min
   | true,  some mx => [0x05] ++ encodeULEB lim.min ++ encodeULEB mx
 
+def encodeTable (lim : Limits) : List UInt8 :=
+  [0x70] ++ encodeLimits lim
+
 def encodeConstInit : Val → List UInt8
   | .i32 v => [0x41] ++ encodeSLEB32 v ++ [0x0B]
   | .i64 v => [0x42] ++ encodeSLEB64 v ++ [0x0B]
@@ -179,11 +183,20 @@ def encodeGlobal (g : Global) : List UInt8 :=
 
 def encodeExportDesc : ExportDesc → List UInt8
   | .func idx => [0x00] ++ encodeULEB idx
+  | .table idx => [0x01] ++ encodeULEB idx
   | .mem idx => [0x02] ++ encodeULEB idx
   | .glob idx => [0x03] ++ encodeULEB idx
 
 def encodeExport (e : Export) : List UInt8 :=
   encodeName e.name ++ encodeExportDesc e.desc
+
+/-- Encode an active `funcref` element segment (mode 0 for `tableIdx = 0`, mode 2 for `tableIdx > 0`). -/
+def encodeElemSeg (seg : ElemSeg) : List UInt8 :=
+  let offExpr := [0x41] ++ encodeSLEB32 seg.offset ++ [0x0B]
+  if seg.tableIdx == 0 then
+    [0x00] ++ offExpr ++ encodeVec encodeULEB seg.funcs
+  else
+    [0x02] ++ encodeULEB seg.tableIdx ++ offExpr ++ [0x00] ++ encodeVec encodeULEB seg.funcs
 
 def encodeLocalDecl (p : Nat × ValType) : List UInt8 :=
   encodeULEB p.1 ++ encodeValType p.2
@@ -221,9 +234,11 @@ def encodeModule (m : Module) : List UInt8 :=
   wasmHeader ++
   encodeOptSection 0x01 m.types encodeFuncType ++
   encodeOptSection 0x03 m.funcs (fun f => encodeULEB f.typeIdx) ++
+  encodeOptSection 0x04 m.tables encodeTable ++
   encodeOptSection 0x05 m.mems encodeLimits ++
   encodeOptSection 0x06 m.globals encodeGlobal ++
   encodeOptSection 0x07 m.exports encodeExport ++
+  encodeOptSection 0x09 m.elems encodeElemSeg ++
   encodeOptSection 0x0A m.funcs encodeCode ++
   encodeOptSection 0x0B m.data encodeDataSeg
 

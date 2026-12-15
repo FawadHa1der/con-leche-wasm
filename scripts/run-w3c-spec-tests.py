@@ -26,7 +26,7 @@ REPO = pathlib.Path(__file__).resolve().parent.parent
 
 SUPPORTED_OPS = {
     0x00: "unreachable", 0x01: "nop", 0x02: "block", 0x03: "loop", 0x04: "if",
-    0x0C: "br", 0x0D: "br_if", 0x0F: "return", 0x10: "call", 0x1A: "drop",
+    0x0C: "br", 0x0D: "br_if", 0x0F: "return", 0x10: "call", 0x11: "call_indirect", 0x1A: "drop",
     0x20: "local.get", 0x21: "local.set", 0x22: "local.tee",
     0x23: "global.get", 0x24: "global.set",
     0x29: "i64.load", 0x2D: "i32.load8_u", 0x31: "i64.load8_u", 0x35: "i64.load32_u",
@@ -125,6 +125,13 @@ def check_body_62(body_bytes):
             if r is None: return False, set(), set()
             idx, pos = r
             if op == 0x10: callees.add(idx)
+        elif op == 0x11:
+            r = read_uleb(body_bytes, pos, 5)
+            if r is None: return False, set(), set()
+            _, pos = r
+            r = read_uleb(body_bytes, pos, 5)
+            if r is None: return False, set(), set()
+            _, pos = r
         elif op in MEM_OPS:
             r = read_uleb(body_bytes, pos, 5)
             if r is None: return False, set(), set()
@@ -202,6 +209,26 @@ def filter_wasm_module(raw):
             fn_type_idxs.append(ti)
         if idx != len(p): return None
 
+    table_payload = sections.get(4)
+    if table_payload is not None:
+        r = read_uleb(table_payload, 0, 5)
+        if r is None: return None
+        tcnt, tidx = r
+        for _ in range(tcnt):
+            if tidx >= len(table_payload) or table_payload[tidx] != 0x70: return None
+            tidx += 1
+            if tidx >= len(table_payload): return None
+            fl = table_payload[tidx]; tidx += 1
+            if fl not in (0x00, 0x01): return None
+            r = read_uleb(table_payload, tidx, 10)
+            if r is None: return None
+            _, tidx = r
+            if fl == 0x01:
+                r = read_uleb(table_payload, tidx, 10)
+                if r is None: return None
+                _, tidx = r
+        if tidx != len(table_payload): return None
+
     mem_payload = sections.get(5)
     if mem_payload is not None:
         r = read_uleb(mem_payload, 0, 5)
@@ -265,6 +292,48 @@ def filter_wasm_module(raw):
             if r is None: return None
             item_idx, eidx = r
             exports.append((name, kind, item_idx))
+        if eidx != len(p): return None
+
+    elem_payload = sections.get(9)
+    elem_funcs = set()
+    if elem_payload is not None:
+        p = elem_payload
+        r = read_uleb(p, 0, 5)
+        if r is None: return None
+        ecnt, eidx = r
+        for _ in range(ecnt):
+            r = read_uleb(p, eidx, 5)
+            if r is None: return None
+            mode, eidx = r
+            if mode == 0:
+                if eidx >= len(p) or p[eidx] != 0x41: return None
+                eidx += 1
+                r = read_sleb(p, eidx, 5)
+                if r is None: return None
+                _, eidx = r
+                if eidx >= len(p) or p[eidx] != 0x0B: return None
+                eidx += 1
+            elif mode == 2:
+                r = read_uleb(p, eidx, 5)
+                if r is None: return None
+                _, eidx = r
+                if eidx >= len(p) or p[eidx] != 0x41: return None
+                eidx += 1
+                r = read_sleb(p, eidx, 5)
+                if r is None: return None
+                _, eidx = r
+                if eidx + 2 > len(p) or p[eidx] != 0x0B or p[eidx + 1] != 0x00: return None
+                eidx += 2
+            else:
+                return None
+            r = read_uleb(p, eidx, 5)
+            if r is None: return None
+            fcnt, eidx = r
+            for _ in range(fcnt):
+                r = read_uleb(p, eidx, 5)
+                if r is None: return None
+                fi, eidx = r
+                elem_funcs.add(fi)
         if eidx != len(p): return None
 
     code_bodies = []
@@ -331,6 +400,8 @@ def filter_wasm_module(raw):
         ti = fn_type_idxs[i]
         if ti < len(type_ok) and type_ok[ti]:
             ok, callees, ops = check_body_62(code_bodies[i])
+            if ok and 0x11 in ops:
+                callees = set(callees) | elem_funcs
             fn_local_ok[i], fn_callees[i], fn_ops[i] = ok, callees, ops
 
     fn_ok = list(fn_local_ok)
@@ -359,7 +430,7 @@ def filter_wasm_module(raw):
                 has_supported_export = True
             else:
                 skip_exports.append(name)
-        elif kind in (2, 3):
+        elif kind in (1, 2, 3):
             kept_exports.append((name, kind, item_idx))
             if kind == 3: has_supported_export = True
         else:
@@ -375,6 +446,7 @@ def filter_wasm_module(raw):
         fp = bytearray(enc_uleb(len(fn_type_idxs)))
         for ti in fn_type_idxs: fp += enc_uleb(ti)
         out += enc_section(3, bytes(fp))
+    if table_payload is not None: out += enc_section(4, table_payload)
     if mem_payload is not None: out += enc_section(5, mem_payload)
     if glob_payload is not None: out += enc_section(6, glob_payload)
     if kept_exports:
@@ -383,6 +455,7 @@ def filter_wasm_module(raw):
             nb = name.encode("utf-8")
             ep += enc_uleb(len(nb)) + nb + bytes([kind]) + enc_uleb(item_idx)
         out += enc_section(7, bytes(ep))
+    if elem_payload is not None: out += enc_section(9, elem_payload)
     if code_bodies:
         cp = bytearray(enc_uleb(len(code_bodies)))
         for i, body in enumerate(code_bodies):
@@ -390,7 +463,7 @@ def filter_wasm_module(raw):
             cp += enc_uleb(len(b)) + b
         out += enc_section(10, bytes(cp))
     if data_payload is not None: out += enc_section(11, data_payload)
-    return bytes(out), skip_exports, export_ops, (mem_payload is not None or has_mut_glob)
+    return bytes(out), skip_exports, export_ops, (mem_payload is not None or table_payload is not None or has_mut_glob)
 
 
 def main():
@@ -477,10 +550,11 @@ def main():
             out_j.write_text(json.dumps(data))
             tier_b_jsons.append(str(out_j))
 
-        print(f"Converted {len(wast_files)} W3C Wasm 3.0 .wast files; Tier B exercises {len(op_hits)}/62 instructions.")
+        n_ops = len(SUPPORTED_OPS)
+        print(f"Converted {len(wast_files)} W3C Wasm 3.0 .wast files; Tier B exercises {len(op_hits)}/{n_ops} instructions.")
         print("\n=== TIER A (Unmodified W3C WebAssembly 3.0 Spec Suite) ===")
         ra = subprocess.run([args.runner] + tier_a_jsons)
-        print("\n=== TIER B (62/62-Opcode Subset W3C WebAssembly 3.0 Spec Suite) ===")
+        print(f"\n=== TIER B ({n_ops}/{n_ops}-Opcode Subset W3C WebAssembly 3.0 Spec Suite) ===")
         rb = subprocess.run([args.runner] + tier_b_jsons)
         sys.exit(0 if (ra.returncode == 0 and rb.returncode == 0) else 1)
 

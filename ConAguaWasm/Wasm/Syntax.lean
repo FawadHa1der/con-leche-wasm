@@ -67,6 +67,7 @@ inductive Instr where
   | br_if (l : Nat)
   | ret
   | call (fnIdx : Nat)
+  | call_indirect (typeIdx tableIdx : Nat)
   -- Parametric instructions
   | drop
   -- Variable instructions
@@ -140,6 +141,7 @@ def Instr.beq : Instr → Instr → Bool
   | .br_if x, .br_if y => x == y
   | .ret, .ret => true
   | .call x, .call y => x == y
+  | .call_indirect t1 tbl1, .call_indirect t2 tbl2 => t1 == t2 && tbl1 == tbl2
   | .drop, .drop => true
   | .local_get x, .local_get y => x == y
   | .local_set x, .local_set y => x == y
@@ -206,7 +208,7 @@ theorem Instr.beq_refl : ∀ (a : Instr), Instr.beq a a = true
   | .block _ b => by simp [Instr.beq, Instr.beqList_refl]
   | .loop _ b => by simp [Instr.beq, Instr.beqList_refl]
   | .if_ _ t e => by simp [Instr.beq, Instr.beqList_refl]
-  | .unreachable | .nop | .br _ | .br_if _ | .ret | .call _ | .drop
+  | .unreachable | .nop | .br _ | .br_if _ | .ret | .call _ | .call_indirect _ _ | .drop
   | .local_get _ | .local_set _ | .local_tee _ | .global_get _ | .global_set _
   | .i64_load _ | .i32_load8_u _ | .i64_load8_u _ | .i64_load32_u _
   | .i64_store _ | .i32_store8 _ | .i64_store8 _ | .i64_store32 _
@@ -240,6 +242,9 @@ theorem Instr.eq_of_beq : ∀ {a b : Instr}, Instr.beq a b = true → a = b
   | .br_if _, .br_if _, h => by simpa [Instr.beq] using h
   | .ret, .ret, _ => rfl
   | .call _, .call _, h => by simpa [Instr.beq] using h
+  | .call_indirect _ _, .call_indirect _ _, h => by
+    simp only [Instr.beq, Bool.and_eq_true, beq_iff_eq] at h
+    rw [h.1, h.2]
   | .drop, .drop, _ => rfl
   | .local_get _, .local_get _, h => by simpa [Instr.beq] using h
   | .local_set _, .local_set _, h => by simpa [Instr.beq] using h
@@ -340,6 +345,7 @@ structure Global where
 /-- Export descriptor. -/
 inductive ExportDesc where
   | func (idx : Nat)
+  | table (idx : Nat)
   | mem (idx : Nat)
   | glob (idx : Nat)
   deriving Repr, DecidableEq, Inhabited
@@ -348,6 +354,13 @@ inductive ExportDesc where
 structure Export where
   name : String
   desc : ExportDesc
+  deriving Repr, DecidableEq, Inhabited
+
+/-- Active element segment populating a `funcref` table (`tableIdx`) starting at `i32` `offset`. -/
+structure ElemSeg where
+  tableIdx : Nat
+  offset : UInt32
+  funcs : List Nat
   deriving Repr, DecidableEq, Inhabited
 
 /-- Active data segment initialized at a constant byte offset (`i32` if `is64 = false`,
@@ -376,24 +389,30 @@ instance : DecidableEq DataSeg := fun a b =>
 structure Module where
   types : List FuncType
   funcs : List Func
+  tables : List Limits := []
   mems : List Limits
   globals : List Global
   exports : List Export
+  elems : List ElemSeg := []
   data : List DataSeg
   deriving Inhabited
 
 instance : DecidableEq Module := fun a b =>
   if h1 : a.types = b.types then
     if h2 : a.funcs = b.funcs then
-      if h3 : a.mems = b.mems then
-        if h4 : a.globals = b.globals then
-          if h5 : a.exports = b.exports then
-            if h6 : a.data = b.data then
-              isTrue (by cases a; cases b; simp_all)
-            else isFalse (fun h => h6 (by cases h; rfl))
-          else isFalse (fun h => h5 (by cases h; rfl))
-        else isFalse (fun h => h4 (by cases h; rfl))
-      else isFalse (fun h => h3 (by cases h; rfl))
+      if h2t : a.tables = b.tables then
+        if h3 : a.mems = b.mems then
+          if h4 : a.globals = b.globals then
+            if h5 : a.exports = b.exports then
+              if h5e : a.elems = b.elems then
+                if h6 : a.data = b.data then
+                  isTrue (by cases a; cases b; simp_all)
+                else isFalse (fun h => h6 (by cases h; rfl))
+              else isFalse (fun h => h5e (by cases h; rfl))
+            else isFalse (fun h => h5 (by cases h; rfl))
+          else isFalse (fun h => h4 (by cases h; rfl))
+        else isFalse (fun h => h3 (by cases h; rfl))
+      else isFalse (fun h => h2t (by cases h; rfl))
     else isFalse (fun h => h2 (by cases h; rfl))
   else isFalse (fun h => h1 (by cases h; rfl))
 

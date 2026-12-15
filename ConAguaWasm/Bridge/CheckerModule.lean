@@ -16,8 +16,24 @@ namespace ConAguaWasm.Bridge
 
 open ConAguaWasm.Wasm ConAguaWasm.Compiler
 
+set_option maxRecDepth 200000 in
+-- Kernel-checked function-index tree for `L.Checker.checkerProgI`.
+fn_idx_tree checkerFnTree : L.Checker.checkerProgI
+
+set_option maxRecDepth 200000 in
+-- Kernel-checked parameter-arity array for `L.Checker.checkerProgI`.
+param_arity_lit checkerParamArity : L.Checker.checkerProgI
+
+set_option maxRecDepth 200000 in
+-- Kernel-checked local-variable-count array for `L.Checker.checkerProgI`.
+nlocals_lit checkerNLocals : L.Checker.checkerProgI
+
+set_option maxRecDepth 200000 in
+-- Bottom-DAG direct-call stratification for `L.Checker.checkerProgI` (certified in `CheckerWf.lean`).
+direct_rank_lit checkerDirectRank : L.Checker.checkerProgI checkerFnTree
+
 /-- Driver configuration wiring `ConAgua`'s concrete array IDs, global variables,
-    and frozen/owned parallel array lists into the verified Wasm 3.0 driver. -/
+    frozen/owned parallel array lists, and direct-call stratification into the verified Wasm 3.0 driver. -/
 def checkerDriverConfig : DriverConfig where
   checkFn := "check"
   inArr := L.IN
@@ -31,14 +47,7 @@ def checkerDriverConfig : DriverConfig where
   phiGlob := L.Arena.PHI
   frozenIds := L.Arena.frozenIdsL
   ownedIds := L.Arena.parOwnedL
-
-set_option maxRecDepth 200000 in
--- Kernel-checked function-index tree for `L.Checker.checkerProgI`.
-fn_idx_tree checkerFnTree : L.Checker.checkerProgI
-
-set_option maxRecDepth 200000 in
--- Kernel-checked parameter-arity array for `L.Checker.checkerProgI`.
-param_arity_lit checkerParamArity : L.Checker.checkerProgI
+  directRank := checkerDirectRank
 
 set_option maxRecDepth 200000 in
 -- Kernel-checked `WasmLayout` literal for `driverLayout checkerTab checkerProgI checkerDriverConfig`.

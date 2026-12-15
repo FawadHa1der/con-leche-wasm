@@ -79,7 +79,7 @@ theorem typeSection_tyI64I64I64ToI64 (Lyt : WasmLayout) :
 
 theorem globalSection_length (Lyt : WasmLayout) :
     Lyt.globalSection.length = Lyt.totalGlobals := by
-  simp only [WasmLayout.globalSection, WasmLayout.totalGlobals, WasmLayout.gBufPhase,
+  simp only [WasmLayout.globalSection, WasmLayout.totalGlobals,
     WasmLayout.gSolLen, List.length_append, List.length_cons, List.length_nil, List.length_replicate]
   omega
 
@@ -102,12 +102,12 @@ theorem globalSection_mutable (Lyt : WasmLayout) {idx : Nat} (h : idx < Lyt.tota
 
 theorem mod_fnMulhi {tab : L.Tab} {Lyt : WasmLayout} {mod : Module} (hm : ModuleWfFor tab Lyt mod) :
     mod.funcs[Lyt.fnMulhi]? = some Lyt.mkFnMulhi := by
-  rw [hm.helpersEq _ (by simp [WasmLayout.fnMulhi, WasmLayout.helperCount, WasmLayout.wordFnBase]; omega)]
+  rw [hm.helpersEq _ (by simp [WasmLayout.fnMulhi, WasmLayout.helperCount, WasmLayout.wordFnBase])]
   rfl
 
 theorem mod_fnLdRom {tab : L.Tab} {Lyt : WasmLayout} {mod : Module} (hm : ModuleWfFor tab Lyt mod) :
     mod.funcs[Lyt.fnLdRom]? = some Lyt.mkFnLdRom := by
-  rw [hm.helpersEq _ (by simp [WasmLayout.fnLdRom, WasmLayout.helperCount, WasmLayout.wordFnBase]; omega)]
+  rw [hm.helpersEq _ (by simp [WasmLayout.fnLdRom, WasmLayout.helperCount, WasmLayout.wordFnBase])]
   rfl
 
 theorem mod_fnLdRom8x8 {tab : L.Tab} {Lyt : WasmLayout} {mod : Module} (hm : ModuleWfFor tab Lyt mod) :
@@ -227,6 +227,28 @@ theorem mod_fnLen64t {tab : L.Tab} {Lyt : WasmLayout} {mod : Module} (hm : Modul
     mod.funcs[Lyt.fnLen64t j]? = some (Lyt.mkFnLen64t j) := by
   rw [hm.helpersEq _ (by simp [WasmLayout.fnLen64t, WasmLayout.helperCount, WasmLayout.wordFnBase]; omega)]
   simp only [WasmLayout.fnLen64t]; solve_mod_helper
+
+theorem mod_fnStackGrow {tab : L.Tab} {Lyt : WasmLayout} {mod : Module} (hm : ModuleWfFor tab Lyt mod) :
+    mod.funcs[Lyt.fnStackGrow]? = some Lyt.mkFnStackGrow := by
+  rw [hm.helpersEq _ (by simp [WasmLayout.fnStackGrow, WasmLayout.helperCount, WasmLayout.wordFnBase])]
+  simp only [WasmLayout.fnStackGrow, WasmLayout.helperFuncs, WasmLayout.wordFnBase]
+  rw [helperFuncs_split_right _ _ _ (by simp; omega)]
+  simp only [List.length_append, List.length_cons, List.length_nil, List.length_map, List.length_range]
+  have hz : 5 + 3 * Lyt.nb + 11 * Lyt.nw -
+      (5 + Lyt.nb + Lyt.nb + Lyt.nb + Lyt.nw + Lyt.nw + Lyt.nw + Lyt.nw + Lyt.nw +
+        Lyt.nw + Lyt.nw + Lyt.nw + Lyt.nw + Lyt.nw + Lyt.nw) = 0 := by omega
+  rw [hz]; rfl
+
+theorem mod_fnTrampoline {tab : L.Tab} {Lyt : WasmLayout} {mod : Module} (hm : ModuleWfFor tab Lyt mod) :
+    mod.funcs[Lyt.fnTrampoline]? = some Lyt.mkFnTrampoline := by
+  rw [hm.helpersEq _ (by simp [WasmLayout.fnTrampoline, WasmLayout.helperCount, WasmLayout.wordFnBase])]
+  simp only [WasmLayout.fnTrampoline, WasmLayout.helperFuncs, WasmLayout.wordFnBase]
+  rw [helperFuncs_split_right _ _ _ (by simp; omega)]
+  simp only [List.length_append, List.length_cons, List.length_nil, List.length_map, List.length_range]
+  have h1 : 5 + 3 * Lyt.nb + 11 * Lyt.nw + 1 -
+      (5 + Lyt.nb + Lyt.nb + Lyt.nb + Lyt.nw + Lyt.nw + Lyt.nw + Lyt.nw + Lyt.nw +
+        Lyt.nw + Lyt.nw + Lyt.nw + Lyt.nw + Lyt.nw + Lyt.nw) = 1 := by omega
+  rw [h1]; rfl
 
 /-! ## Helper 0: `fnMulhi` -/
 
@@ -708,7 +730,8 @@ theorem evalCall_fnSt8 {tab : L.Tab} {Lyt : WasmLayout} {mod : Module} {frozenRO
           beq_self_eq_true, Bool.and_true, List.nil_append, toArray_getElem?_zero,
           toArray_getElem?_succ, hmIdxLt, ↓reduceDIte, hmemGet, ha8.is64, memAddrNat, hwrite, st', mem']
       · refine ⟨by simp [st', hrel.memsSize], hrel.globsSize, hrel.statusVal, hrel.frozenROVal,
-          hrel.errcodeTy, hrel.fuelTy, hrel.resTy, hrel.globsRel, ?_, ?_, ?_, hrel.extraGlobsTy⟩
+          hrel.errcodeTy, hrel.fuelTy, hrel.resTy, hrel.globsRel, ?_, ?_, ?_, hrel.extraGlobsTy,
+          hrel.trampWf.of_setMem_ne hmIdxLt mem' (by simp [WasmLayout.memByte, WasmLayout.memStack]; omega)⟩
         · intro a' ha'
           by_cases heq : a' = a
           · subst heq
@@ -919,7 +942,10 @@ theorem updateWordMem_rel {tab : L.Tab} {Lyt : WasmLayout} {mod : Module} {froze
   constructor
   · refine ⟨by simp [st', hrel.memsSize], hrel.globsSize, hrel.statusVal, hrel.frozenROVal,
       hrel.errcodeTy, hrel.fuelTy, hrel.resTy,
-      fun g hg => by rw [hotherG g]; exact hrel.globsRel g hg, ?_, ?_, ?_, hrel.extraGlobsTy⟩
+      fun g hg => by rw [hotherG g]; exact hrel.globsRel g hg, ?_, ?_, ?_, hrel.extraGlobsTy,
+      ⟨by obtain ⟨sm, hsm, hsw⟩ := hrel.trampWf.stackMem
+          exact ⟨sm, by simp only [st']; rw [Array.getElem?_set_ne hmIdxLt (by simp [WasmLayout.memStack]; omega)]; exact hsm, hsw⟩,
+       hrel.trampWf.trampGlobs, hrel.trampWf.tablesEq⟩⟩
     · intro a ha
       obtain ⟨l0, m0, hgl0, hm0, ha80⟩ := hrel.arr8Rel a ha
       have hne : tab.pos64 s ≠ Lyt.memByte (tab.pos8 a) :=
@@ -1459,7 +1485,7 @@ theorem evalCall_fnSt64 {tab : L.Tab} {Lyt : WasmLayout} {mod : Module} {frozenR
             have hrel' : MemRel tab Lyt frozenRO (m.set64 s idx 0) st := by
               refine ⟨hrel.memsSize, hrel.globsSize, hrel.statusVal, hrel.frozenROVal,
                 hrel.errcodeTy, hrel.fuelTy, hrel.resTy, hrel.globsRel, hrel.arr8Rel, ?_,
-                hrel.romRel, hrel.extraGlobsTy⟩
+                hrel.romRel, hrel.extraGlobsTy, hrel.trampWf⟩
               intro s' hs'
               by_cases heq : s' = s
               · subst heq; rw [hsameArr]; exact hrel.arr64Rel s' hs'
@@ -1822,7 +1848,7 @@ theorem evalCall_fnSt32 {tab : L.Tab} {Lyt : WasmLayout} {mod : Module} {frozenR
             have hrel' : MemRel tab Lyt frozenRO (m.set32 s idx val) st := by
               refine ⟨hrel.memsSize, hrel.globsSize, hrel.statusVal, hrel.frozenROVal,
                 hrel.errcodeTy, hrel.fuelTy, hrel.resTy, hrel.globsRel, hrel.arr8Rel, ?_,
-                hrel.romRel, hrel.extraGlobsTy⟩
+                hrel.romRel, hrel.extraGlobsTy, hrel.trampWf⟩
               intro s' hs'
               by_cases heq : s' = s
               · subst heq; rw [hsameArr]; exact hrel.arr64Rel s' hs'
@@ -2400,6 +2426,498 @@ theorem evalCall_fnLen64t {tab : L.Tab} {Lyt : WasmLayout} {mod : Module} {froze
       simp only [↓reduceIte, hgl1, ha1.lenEq, L.Mem.len64,
         BlockType.results, List.length_singleton, List.reverse_cons, List.reverse_nil,
         List.nil_append, valsMatchTypes, Val.ty, beq_self_eq_true, Bool.and_self]
+
+/-! ## Helper: `fnStackGrow` (demand-grow 16 GiB `memStack` with clean exhaustion) -/
+
+theorem memRel_updateStackMem {tab : L.Tab} {Lyt : WasmLayout} {mod : Module}
+    {frozenRO : Bool} {m : L.Mem} {st : Store}
+    (hm : ModuleWfFor tab Lyt mod) (hrel : MemRel tab Lyt frozenRO m st)
+    (hfrozLt : ∀ j ∈ Lyt.frozenW, j < Lyt.nw)
+    (hmLt : Lyt.memStack < st.mems.size) (sm' : MemInst) (gc : Nat)
+    (hsm'Wf : sm'.Wf ∧ sm'.is64 = true ∧ sm'.max = some capPages ∧ sm'.pages ≤ capPages) :
+    let st' : Store := { st with mems := st.mems.set Lyt.memStack sm' hmLt, growCount := gc }
+    MemRel tab Lyt frozenRO m st' ∧ LFrame tab Lyt frozenRO m m st st' := by
+  intro st'
+  have hnb := hm.nbEq; have hnw := hm.nwEq
+  constructor
+  · refine ⟨by simp [st', hrel.memsSize], hrel.globsSize, hrel.statusVal, hrel.frozenROVal,
+      hrel.errcodeTy, hrel.fuelTy, hrel.resTy, hrel.globsRel, ?_, ?_, ?_, hrel.extraGlobsTy, ?_⟩
+    · intro a ha
+      obtain ⟨l0, m0, hgl0, hm0, ha8⟩ := hrel.arr8Rel a ha
+      have hlt := tab.pos8_lt ha
+      refine ⟨l0, m0, hgl0, ?_, ha8⟩
+      simp only [st']; rw [Array.getElem?_set_ne hmLt (by simp [WasmLayout.memStack, WasmLayout.memByte]; omega)]; exact hm0
+    · intro s hs
+      obtain ⟨l0, m0, hgl0, hm0, ha64⟩ := hrel.arr64Rel s hs
+      have ⟨_, hhi⟩ := tab.pos64_lt hs
+      refine ⟨l0, m0, hgl0, ?_, ha64⟩
+      simp only [st']; rw [Array.getElem?_set_ne hmLt (by simp [WasmLayout.memStack]; omega)]; exact hm0
+    · obtain ⟨rmem, hrmem, hrr⟩ := hrel.romRel
+      refine ⟨rmem, ?_, hrr⟩
+      simp only [st']; rw [Array.getElem?_set_ne hmLt (by simp [WasmLayout.memStack, WasmLayout.memRom])]; exact hrmem
+    · refine ⟨⟨sm', ?_, hsm'Wf⟩, hrel.trampWf.trampGlobs, hrel.trampWf.tablesEq⟩
+      dsimp only [st']
+      rw [Array.getElem?_eq_getElem (by rw [Array.size_set]; exact hmLt), Array.getElem_set_self]
+  · refine ⟨fun _ _ => rfl, rfl, ⟨rfl, rfl, rfl⟩, ⟨?_, ?_, ?_⟩, fun _ => ⟨?_, fun _ _ _ => rfl⟩⟩
+    · simp only [st']; rw [Array.getElem?_set_ne hmLt (by simp [WasmLayout.memStack, WasmLayout.memRom])]
+    · simp only [st']; rw [Array.getElem?_set_ne hmLt (by simp [WasmLayout.memStack, WasmLayout.memSol])]
+    · simp only [st']; rw [Array.getElem?_set_ne hmLt (by simp [WasmLayout.memStack, WasmLayout.memBuf])]
+    · intro j hj
+      have hjLt := hfrozLt j hj
+      simp only [st']; rw [Array.getElem?_set_ne hmLt (by simp [WasmLayout.memStack, WasmLayout.memWord]; omega)]
+
+private theorem stackMem_grow_wf {sm : MemInst}
+    (hsmWf : sm.Wf ∧ sm.is64 = true ∧ sm.max = some capPages ∧ sm.pages ≤ capPages)
+    (delta : Nat) (hnew : sm.pages + delta ≤ capPages) :
+    let sm' : MemInst := { sm with
+      pages := sm.pages + delta
+      data := sm.data ++ Array.replicate (delta * pageSize) 0 }
+    (sm'.Wf ∧ sm'.is64 = true ∧ sm'.max = some capPages ∧ sm'.pages ≤ capPages) ∧
+    sm.data.size ≤ sm'.data.size ∧
+    ∀ k (hk : k < sm.data.size), sm'.data[k]'(by simp [sm']; omega) = sm.data[k] := by
+  intro sm'
+  have hcap : capPages ≤ maxPages64 := by decide
+  have hsz : sm'.data.size = (sm.pages + delta) * pageSize := by
+    simp only [sm', Array.size_append, Array.size_replicate, hsmWf.1.1, Nat.add_mul]
+  refine ⟨⟨⟨hsz, by dsimp [sm']; rw [hsmWf.2.1]; simp only [maxPagesOf, ↓reduceIte]; omega,
+      fun mx hmx => by dsimp [sm'] at hmx ⊢; rw [hsmWf.2.2.1] at hmx; cases hmx; exact hnew⟩,
+    hsmWf.2.1, hsmWf.2.2.1, hnew⟩, by simp [sm'], fun k hk => by simp only [sm']; exact Array.getElem_append_left hk⟩
+
+/-- Soundness of `fnStackGrow (needWords : i64) -> ()` for ALL fuels and ALL `GrowOracle`s.
+    Never traps: either sets `gStatus := 1` (clean resource exhaustion) or grows `memStack`
+    so `needWords ≤ sm'.pages * 8192` while preserving all L state and existing `memStack` bytes. -/
+theorem evalCall_fnStackGrow {tab : L.Tab} {Lyt : WasmLayout} {mod : Module} {frozenRO : Bool}
+    {m : L.Mem} {st : Store}
+    (hm : ModuleWfFor tab Lyt mod) (hrel : MemRel tab Lyt frozenRO m st)
+    (hfrozLt : ∀ j ∈ Lyt.frozenW, j < Lyt.nw)
+    (oracle : GrowOracle) (fuel : Nat) (needWords : UInt64) :
+    evalCall mod oracle fuel Lyt.fnStackGrow [.i64 needWords] st = .exhausted ∨
+    ∃ st',
+      evalCall mod oracle fuel Lyt.fnStackGrow [.i64 needWords] st = .ok [] st' ∧
+      (st'.globals[Lyt.gStatus]? = some (.i32 1) ∨
+       (st'.globals = st.globals ∧
+        MemRel tab Lyt frozenRO m st' ∧
+        LFrame tab Lyt frozenRO m m st st' ∧
+        needWords.toNat ≤ capWords ∧
+        ∃ sm sm',
+          st.mems[Lyt.memStack]? = some sm ∧
+          st'.mems[Lyt.memStack]? = some sm' ∧
+          ∃ hsz : sm.data.size ≤ sm'.data.size,
+            needWords.toNat ≤ sm'.pages * 8192 ∧
+            ∀ k (hk : k < sm.data.size), sm'.data[k]'(Nat.lt_of_lt_of_le hk hsz) = sm.data[k])) := by
+  cases fuel with
+  | zero => exact Or.inl rfl
+  | succ fuel =>
+    have hmax1 : 1 ≤ Lyt.maxParams := by have := hm.maxParamsGe; omega
+    obtain ⟨sm, hsmGet, hsmWf⟩ := hrel.trampWf.stackMem
+    have ⟨hmLt, hsmArr⟩ := Array.getElem?_eq_some_iff.mp hsmGet
+    have hcapW : capWords = 2 ^ 31 := rfl
+    have hcapP : capPages = 262144 := rfl
+    have hstatLt : Lyt.gStatus < st.globals.size := by
+      rw [hrel.globsSize]; simp [WasmLayout.gStatus, WasmLayout.totalGlobals, WasmLayout.gSolLen]
+    have hstatGet : st.globals[Lyt.gStatus]'hstatLt = .i32 0 := by
+      have h := hrel.statusVal; rw [Array.getElem?_eq_getElem hstatLt] at h; exact Option.some.inj h
+    have hstatDecl : mod.globals[Lyt.gStatus]? = some { ty := .i32, mutable := true, init := .i32 0 } := by
+      rw [hm.globalsEq]; rfl
+    let locs0 : Array Val := #[.i64 needWords, .i64 0, .i64 0, .i64 0]
+    let kL := evalLoop mod oracle fuel
+    let kC := evalCall mod oracle fuel
+    have hunf : evalCall mod oracle (fuel + 1) Lyt.fnStackGrow [.i64 needWords] st =
+        match stepInstrs mod oracle kL kC 0 [0] Lyt.mkFnStackGrow.body [] locs0 st with
+        | Outcome.normal [] _ st' => CallResult.ok [] st'
+        | Outcome.normal (_ :: _) _ _ => CallResult.trap
+        | Outcome.br 0 [] _ st' => CallResult.ok [] st'
+        | Outcome.br 0 (_ :: _) _ _ => CallResult.trap
+        | Outcome.br (_ + 1) _ _ _ => CallResult.trap
+        | Outcome.ret [] st' => CallResult.ok [] st'
+        | Outcome.ret (_ :: _) _ => CallResult.trap
+        | Outcome.trap => CallResult.trap
+        | Outcome.exhausted => CallResult.exhausted := by
+      simp only [evalCall, mod_fnStackGrow hm, hm.typesEq, WasmLayout.mkFnStackGrow,
+        typeSection_tyVoid Lyt hmax1, List.replicate_succ, List.replicate_zero,
+        valsMatchTypes, Val.ty, beq_self_eq_true, Bool.and_self, ↓reduceIte,
+        Func.flatLocals, List.flatMap_cons, List.flatMap_nil, List.append_nil,
+        List.map_cons, List.map_nil, List.cons_append, List.nil_append,
+        ValType.defaultVal, List.length_nil]
+      change (match stepInstrs mod oracle kL kC 0 [0] Lyt.mkFnStackGrow.body [] locs0 st with
+        | Outcome.normal stk _ st' =>
+          if (stk.length == 0 && valsMatchTypes stk.reverse []) = true then CallResult.ok stk.reverse st' else CallResult.trap
+        | Outcome.br 0 stk _ st' =>
+          if (stk.length == 0 && valsMatchTypes stk.reverse []) = true then CallResult.ok stk.reverse st' else CallResult.trap
+        | Outcome.br (_ + 1) _ _ _ => CallResult.trap
+        | Outcome.ret vals st' =>
+          if (vals.length == 0 && valsMatchTypes vals.reverse []) = true then CallResult.ok vals.reverse st' else CallResult.trap
+        | Outcome.trap => CallResult.trap
+        | Outcome.exhausted => CallResult.exhausted) =
+        (match stepInstrs mod oracle kL kC 0 [0] Lyt.mkFnStackGrow.body [] locs0 st with
+        | Outcome.normal [] _ st' => CallResult.ok [] st'
+        | Outcome.normal (_ :: _) _ _ => CallResult.trap
+        | Outcome.br 0 [] _ st' => CallResult.ok [] st'
+        | Outcome.br 0 (_ :: _) _ _ => CallResult.trap
+        | Outcome.br (_ + 1) _ _ _ => CallResult.trap
+        | Outcome.ret [] st' => CallResult.ok [] st'
+        | Outcome.ret (_ :: _) _ => CallResult.trap
+        | Outcome.trap => CallResult.trap
+        | Outcome.exhausted => CallResult.exhausted)
+      cases stepInstrs mod oracle kL kC 0 [0] Lyt.mkFnStackGrow.body [] locs0 st with
+      | normal stk' _ _ => cases stk' <;> rfl
+      | br d vals _ _ => cases d with | zero => cases vals <;> rfl | succ _ => rfl
+      | ret vals _ => cases vals <;> rfl
+      | trap => rfl
+      | exhausted => rfl
+    rw [hunf]
+    -- Split body into prefix check, fast-path check, and grow path
+    let bCap : List Instr := [
+      .local_get 0, .i64_const (UInt64.ofNat capWords), .i64_gt_u,
+      .if_ .empty [.i32_const 1, .global_set Lyt.gStatus, .ret] []]
+    let bFast : List Instr := [
+      .memory_size Lyt.memStack, .local_tee 1,
+      .i64_const 13, .i64_shl,
+      .local_get 0, .i64_ge_u,
+      .if_ .empty [.ret] []]
+    let bGrow1 : List Instr := [
+      .local_get 0, .i64_const 1, .i64_sub, .i64_const 13, .i64_shr_u,
+      .i64_const 1, .i64_add, .local_set 2]
+    let bGrow2 : List Instr := [
+      .local_get 1,
+      .local_get 1, .i64_const 256, .i64_lt_u,
+      .if_ (.val .i64) [.local_get 1] [.i64_const 256],
+      .i64_add, .local_set 3]
+    let bGrow3 : List Instr := [
+      .local_get 3, .i64_const (UInt64.ofNat capPages), .i64_gt_u,
+      .if_ .empty [.i64_const (UInt64.ofNat capPages), .local_set 3] []]
+    let bGrow4 : List Instr := [
+      .local_get 3, .local_get 2, .i64_lt_u,
+      .if_ .empty [.local_get 2, .local_set 3] []]
+    let bGrow5 : List Instr := [
+      .local_get 3, .local_get 1, .i64_sub,
+      .memory_grow Lyt.memStack,
+      .i64_const 0xFFFFFFFFFFFFFFFF, .i64_eq,
+      .if_ .empty [
+        .local_get 2, .local_get 1, .i64_sub,
+        .memory_grow Lyt.memStack,
+        .i64_const 0xFFFFFFFFFFFFFFFF, .i64_eq,
+        .if_ .empty [.i32_const 1, .global_set Lyt.gStatus] []
+      ] []]
+    have hbodySplit : Lyt.mkFnStackGrow.body =
+        bCap ++ (bFast ++ (bGrow1 ++ (bGrow2 ++ (bGrow3 ++ (bGrow4 ++ bGrow5))))) := rfl
+    rw [hbodySplit, stepInstrs_append]
+    -- Step 1: check needWords > capWords
+    have hcapU64 : (UInt64.ofNat capWords).toNat = capWords := u64_ofNat_toNat_of_lt (by omega)
+    have h1ne0 : ((1 : UInt32) != 0) = true := by decide
+    by_cases hgtCap : capWords < needWords.toNat
+    · have hltU : UInt64.ofNat capWords < needWords := by
+        rw [UInt64.lt_iff_toNat_lt, hcapU64]; exact hgtCap
+      let stExh : Store := { st with globals := st.globals.set Lyt.gStatus (.i32 1) hstatLt }
+      have hbCap : stepInstrs mod oracle kL kC 0 [0] bCap [] locs0 st = .ret [] stExh := by
+        simp only [bCap, stepInstrs, stepInstr, locs0, toArray_getElem?_zero, hltU,
+          decide_true, boolToI32_true, h1ne0, hstatDecl, hstatLt,
+          ↓reduceDIte, hstatGet, Val.ty, beq_self_eq_true, ↓reduceIte, popN,
+          List.length_nil, Nat.le_refl, List.take_zero, List.drop_zero, stExh]
+      rw [hbCap]; right
+      refine ⟨stExh, rfl, Or.inl ?_⟩
+      dsimp only [stExh]
+      rw [Array.getElem?_eq_getElem (by rw [Array.size_set]; exact hstatLt), Array.getElem_set_self]
+    · have hleCap : needWords.toNat ≤ capWords := by omega
+      have hnotGt : ¬ (UInt64.ofNat capWords < needWords) := by
+        rw [UInt64.lt_iff_toNat_lt, hcapU64]; omega
+      have hbCap : stepInstrs mod oracle kL kC 0 [0] bCap [] locs0 st = .normal [] locs0 st := by
+        simp only [bCap, stepInstrs, stepInstr, locs0, toArray_getElem?_zero, hnotGt,
+          decide_false, boolToI32_false, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte,
+          BlockType.results, List.length_nil, List.reverse_nil, valsMatchTypes, beq_self_eq_true,
+          Bool.and_self, List.nil_append]
+      rw [hbCap]; dsimp only []
+      rw [stepInstrs_append]
+      -- Step 2: check fast path (curPages * 8192 ≥ needWords)
+      have hpagesLe : sm.pages ≤ capPages := hsmWf.2.2.2
+      have hpagesLt : sm.pages < 2 ^ 64 := by omega
+      let locs1 : Array Val := #[.i64 needWords, .i64 (UInt64.ofNat sm.pages), .i64 0, .i64 0]
+      have hshl13 : (UInt64.ofNat sm.pages <<< 13).toNat = sm.pages * 8192 :=
+        u64_shl13_pages hpagesLe
+      by_cases hfast : needWords.toNat ≤ sm.pages * 8192
+      · have hgeU : needWords ≤ UInt64.ofNat sm.pages <<< 13 := by
+          rw [UInt64.le_iff_toNat_le, hshl13]; exact hfast
+        have hlocs1Eq : locs0.set 1 (.i64 (UInt64.ofNat sm.pages)) (by simp [locs0]) = locs1 := rfl
+        have hbFast : stepInstrs mod oracle kL kC 0 [0] bFast [] locs0 st = .ret [] st := by
+          simp only [bFast, stepInstrs, stepInstr, hsmGet, hsmWf.2.1, ↓reduceIte,
+            show 1 < locs0.size by simp [locs0], ↓reduceDIte,
+            show locs0[1]'(by simp [locs0]) = .i64 0 from rfl,
+            Val.ty, beq_self_eq_true, hlocs1Eq, locs1, toArray_getElem?_zero, hgeU, decide_true,
+            boolToI32_true, h1ne0, popN, List.length_nil, Nat.le_refl, List.take_zero, List.drop_zero]
+        rw [hbFast]; right
+        exact ⟨st, rfl, Or.inr ⟨rfl, hrel, LFrame.refl _ _ _ _ _, hleCap, sm, sm, hsmGet, hsmGet,
+          Nat.le_refl _, hfast, fun _ _ => rfl⟩⟩
+      · have hltCur : sm.pages * 8192 < needWords.toNat := by omega
+        have hnotGe : ¬ (needWords ≤ UInt64.ofNat sm.pages <<< 13) := by
+          rw [UInt64.le_iff_toNat_le, hshl13]; omega
+        have hlocs1Eq : locs0.set 1 (.i64 (UInt64.ofNat sm.pages)) (by simp [locs0]) = locs1 := rfl
+        have hbFast : stepInstrs mod oracle kL kC 0 [0] bFast [] locs0 st = .normal [] locs1 st := by
+          simp only [bFast, stepInstrs, stepInstr, hsmGet, hsmWf.2.1, ↓reduceIte,
+            show 1 < locs0.size by simp [locs0], ↓reduceDIte,
+            show locs0[1]'(by simp [locs0]) = .i64 0 from rfl,
+            Val.ty, beq_self_eq_true, hlocs1Eq, locs1, toArray_getElem?_zero, hnotGe, decide_false,
+            boolToI32_false, bne_self_eq_false, Bool.false_eq_true,
+            BlockType.results, List.length_nil, List.reverse_nil, valsMatchTypes,
+            Bool.and_self, List.nil_append]
+        rw [hbFast]; dsimp only []
+        -- Step 3: needPages = ((needWords - 1) >>> 13) + 1
+        let need : Nat := (needWords.toNat - 1) / 8192 + 1
+        have hneedPos : 1 ≤ needWords.toNat := by omega
+        have hneedLe : need ≤ capPages := by omega
+        have hcurLtNeed : sm.pages < need := by omega
+        have hneedCovers : needWords.toNat ≤ need * 8192 := by omega
+        have hsub1 : (needWords - 1).toNat = needWords.toNat - 1 := by
+          have h1le : (1 : UInt64) ≤ needWords := by
+            rw [UInt64.le_iff_toNat_le, show (1 : UInt64).toNat = 1 by decide]; exact hneedPos
+          rw [UInt64.toNat_sub_of_le _ _ h1le, show (1 : UInt64).toNat = 1 by decide]
+        have hneedVal : ((needWords - 1) >>> 13) + 1 = UInt64.ofNat need := by
+          apply UInt64.toNat_inj.mp
+          rw [UInt64.toNat_add, u64_shr13, hsub1, show (1 : UInt64).toNat = 1 by decide,
+            Nat.mod_eq_of_lt (by omega), u64_ofNat_toNat_of_lt (by omega)]
+        let locs2 : Array Val := #[.i64 needWords, .i64 (UInt64.ofNat sm.pages), .i64 (UInt64.ofNat need), .i64 0]
+        have hlocs2Eq : locs1.set 2 (.i64 (UInt64.ofNat need)) (by simp [locs1]) = locs2 := rfl
+        have hbGrow1 : stepInstrs mod oracle kL kC 0 [0] bGrow1 [] locs1 st = .normal [] locs2 st := by
+          simp only [bGrow1, stepInstrs, stepInstr, locs1, toArray_getElem?_zero, hneedVal,
+            show 2 < locs1.size by simp [locs1], ↓reduceDIte,
+            show locs1[2]'(by simp [locs1]) = .i64 0 from rfl,
+            Val.ty, beq_self_eq_true, ↓reduceIte, hlocs2Eq]
+        rw [stepInstrs_append, hbGrow1]; dsimp only []
+        -- Step 4: want1 = cur + min(cur, 256)
+        let want1 : Nat := sm.pages + (if sm.pages < 256 then sm.pages else 256)
+        have hwant1Lt : want1 < 2 ^ 64 := by dsimp only [want1]; split <;> omega
+        have hcur256 : decide (UInt64.ofNat sm.pages < 256) = decide (sm.pages < 256) := by
+          simp only [UInt64.lt_iff_toNat_lt, u64_ofNat_toNat_of_lt hpagesLt,
+            show (256 : UInt64).toNat = 256 by decide]
+        let locs3 : Array Val := #[.i64 needWords, .i64 (UInt64.ofNat sm.pages),
+          .i64 (UInt64.ofNat need), .i64 (UInt64.ofNat want1)]
+        have hlocs3Eq : locs2.set 3 (.i64 (UInt64.ofNat want1)) (by simp [locs2]) = locs3 := rfl
+        have hbGrow2 : stepInstrs mod oracle kL kC 0 [0] bGrow2 [] locs2 st = .normal [] locs3 st := by
+          rw [stepInstrs_cons]; simp only [stepInstr, locs2, toArray_getElem?_succ, toArray_getElem?_zero]
+          rw [stepInstrs_cons]; simp only [stepInstr, toArray_getElem?_succ, toArray_getElem?_zero]
+          rw [stepInstrs_cons]; simp only [stepInstr]
+          rw [stepInstrs_cons]; simp only [stepInstr, hcur256]
+          by_cases h256 : sm.pages < 256
+          · have hadd : UInt64.ofNat sm.pages + UInt64.ofNat sm.pages = UInt64.ofNat want1 := by
+              apply UInt64.toNat_inj.mp
+              rw [UInt64.toNat_add, u64_ofNat_toNat_of_lt hpagesLt, u64_ofNat_toNat_of_lt hwant1Lt,
+                Nat.mod_eq_of_lt (by omega)]
+              simp [want1, h256]
+            rw [stepInstrs_cons]
+            simp only [h256, decide_true, boolToI32_true, stepInstr, h1ne0,
+              ↓reduceIte, BlockType.results, List.length_singleton, stepInstrs,
+              toArray_getElem?_succ, toArray_getElem?_zero, List.reverse_singleton,
+              valsMatchTypes, Val.ty, beq_self_eq_true, Bool.and_self, List.singleton_append,
+              hadd]
+            change (match (if h : 3 < locs2.size then
+                if (locs2[3].ty == ValType.i64) = true then Outcome.normal [] (locs2.set 3 (.i64 (UInt64.ofNat want1)) h) st else Outcome.trap
+              else Outcome.trap) with | Outcome.normal stk' locs' st' => Outcome.normal stk' locs' st' | other => other) = _
+            simp only [show 3 < locs2.size by simp [locs2], ↓reduceDIte,
+              show locs2[3]'(by simp [locs2]) = .i64 0 from rfl,
+              Val.ty, beq_self_eq_true, ↓reduceIte, hlocs3Eq]
+          · have hadd : UInt64.ofNat sm.pages + 256 = UInt64.ofNat want1 := by
+              apply UInt64.toNat_inj.mp
+              rw [UInt64.toNat_add, u64_ofNat_toNat_of_lt hpagesLt, show (256 : UInt64).toNat = 256 by decide,
+                u64_ofNat_toNat_of_lt hwant1Lt, Nat.mod_eq_of_lt (by omega)]
+              simp [want1, h256]
+            rw [stepInstrs_cons]
+            simp only [h256, decide_false, boolToI32_false, stepInstr, bne_self_eq_false,
+              Bool.false_eq_true, ↓reduceIte, BlockType.results, List.length_singleton, stepInstrs,
+              List.reverse_singleton, valsMatchTypes, Val.ty, beq_self_eq_true, Bool.and_self,
+              List.singleton_append, hadd]
+            change (match (if h : 3 < locs2.size then
+                if (locs2[3].ty == ValType.i64) = true then Outcome.normal [] (locs2.set 3 (.i64 (UInt64.ofNat want1)) h) st else Outcome.trap
+              else Outcome.trap) with | Outcome.normal stk' locs' st' => Outcome.normal stk' locs' st' | other => other) = _
+            simp only [show 3 < locs2.size by simp [locs2], ↓reduceDIte,
+              show locs2[3]'(by simp [locs2]) = .i64 0 from rfl,
+              Val.ty, beq_self_eq_true, ↓reduceIte, hlocs3Eq]
+        rw [stepInstrs_append, hbGrow2]; dsimp only []
+        -- Step 5: clamp want2 = min want1 capPages
+        let want2 : Nat := min want1 capPages
+        have hwant2Le : want2 ≤ capPages := Nat.min_le_right _ _
+        let locs4 : Array Val := #[.i64 needWords, .i64 (UInt64.ofNat sm.pages),
+          .i64 (UInt64.ofNat need), .i64 (UInt64.ofNat want2)]
+        have hbGrow3 : stepInstrs mod oracle kL kC 0 [0] bGrow3 [] locs3 st = .normal [] locs4 st := by
+          have hgt : decide (UInt64.ofNat capPages < UInt64.ofNat want1) = decide (capPages < want1) := by
+            simp only [UInt64.lt_iff_toNat_lt, u64_ofNat_toNat_of_lt hwant1Lt,
+              u64_ofNat_toNat_of_lt (by omega : capPages < 2 ^ 64)]
+          by_cases hc : capPages < want1
+          · have hw2 : want2 = capPages := Nat.min_eq_right (Nat.le_of_lt hc)
+            have hlocs4Eq : locs3.set 3 (.i64 (UInt64.ofNat capPages)) (by simp [locs3]) = locs4 := by
+              simp [locs3, locs4, hw2]
+            simp only [bGrow3, stepInstrs, stepInstr, locs3, toArray_getElem?_succ, toArray_getElem?_zero,
+              hgt, hc, decide_true, boolToI32_true, h1ne0,
+              show 3 < locs3.size by simp [locs3], ↓reduceDIte,
+              show locs3[3]'(by simp [locs3]) = .i64 (UInt64.ofNat want1) from rfl,
+              Val.ty, beq_self_eq_true, ↓reduceIte, hlocs4Eq,
+              BlockType.results, List.length_nil, List.reverse_nil, valsMatchTypes,
+              Bool.and_self, List.nil_append]
+          · have hw2 : want2 = want1 := Nat.min_eq_left (by omega)
+            simp only [bGrow3, stepInstrs, stepInstr, locs3, toArray_getElem?_succ, toArray_getElem?_zero,
+              hgt, hc, decide_false, boolToI32_false, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte,
+              BlockType.results, List.length_nil, List.reverse_nil, valsMatchTypes, beq_self_eq_true,
+              Bool.and_self, List.nil_append, locs4, hw2]
+        rw [stepInstrs_append, hbGrow3]; dsimp only []
+        -- Step 6: clamp want = max want2 need
+        let want : Nat := max want2 need
+        have hwantGeNeed : need ≤ want := Nat.le_max_right _ _
+        have hwantLeCap : want ≤ capPages := Nat.max_le.mpr ⟨hwant2Le, hneedLe⟩
+        have hcurLtWant : sm.pages < want := Nat.lt_of_lt_of_le hcurLtNeed hwantGeNeed
+        let locs5 : Array Val := #[.i64 needWords, .i64 (UInt64.ofNat sm.pages),
+          .i64 (UInt64.ofNat need), .i64 (UInt64.ofNat want)]
+        have hbGrow4 : stepInstrs mod oracle kL kC 0 [0] bGrow4 [] locs4 st = .normal [] locs5 st := by
+          have hlt : decide (UInt64.ofNat want2 < UInt64.ofNat need) = decide (want2 < need) := by
+            simp only [UInt64.lt_iff_toNat_lt, u64_ofNat_toNat_of_lt (by omega : want2 < 2 ^ 64),
+              u64_ofNat_toNat_of_lt (by omega : need < 2 ^ 64)]
+          by_cases hc : want2 < need
+          · have hw : want = need := Nat.max_eq_right (Nat.le_of_lt hc)
+            have hlocs5Eq : locs4.set 3 (.i64 (UInt64.ofNat need)) (by simp [locs4]) = locs5 := by
+              simp [locs4, locs5, hw]
+            simp only [bGrow4, stepInstrs, stepInstr, locs4, toArray_getElem?_succ, toArray_getElem?_zero,
+              hlt, hc, decide_true, boolToI32_true, h1ne0,
+              show 3 < locs4.size by simp [locs4], ↓reduceDIte,
+              show locs4[3]'(by simp [locs4]) = .i64 (UInt64.ofNat want2) from rfl,
+              Val.ty, beq_self_eq_true, ↓reduceIte, hlocs5Eq,
+              BlockType.results, List.length_nil, List.reverse_nil, valsMatchTypes,
+              Bool.and_self, List.nil_append]
+          · have hw : want = want2 := Nat.max_eq_left (by omega)
+            simp only [bGrow4, stepInstrs, stepInstr, locs4, toArray_getElem?_succ, toArray_getElem?_zero,
+              hlt, hc, decide_false, boolToI32_false, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte,
+              BlockType.results, List.length_nil, List.reverse_nil, valsMatchTypes, beq_self_eq_true,
+              Bool.and_self, List.nil_append, locs5, hw]
+        rw [stepInstrs_append, hbGrow4]; dsimp only []
+        -- Step 7: try amortized grow (want - cur), fallback minimal grow (need - cur), else gStatus := 1
+        have hcapMax64 : capPages ≤ maxPages64 := by decide
+        have hdWant : (UInt64.ofNat want - UInt64.ofNat sm.pages).toNat = want - sm.pages :=
+          u64_sub_ofNat_toNat_of_le (Nat.le_of_lt hcurLtWant) (by omega)
+        have hdNeed : (UInt64.ofNat need - UInt64.ofNat sm.pages).toNat = need - sm.pages :=
+          u64_sub_ofNat_toNat_of_le (Nat.le_of_lt hcurLtNeed) (by omega)
+        have hwantLim : sm.pages + (want - sm.pages) = want := by omega
+        have hneedLim : sm.pages + (need - sm.pages) = need := by omega
+        have hneNeg1 : (UInt64.ofNat sm.pages == 0xFFFFFFFFFFFFFFFF) = false := by
+          apply beq_false_of_ne; intro h
+          have := congrArg UInt64.toNat h
+          rw [u64_ofNat_toNat_of_lt hpagesLt] at this
+          simp only [show (0xFFFFFFFFFFFFFFFF : UInt64).toNat = 2 ^ 64 - 1 by decide] at this; omega
+        have hgrow1 :
+            stepInstr mod oracle kL kC 0 [0] (.memory_grow Lyt.memStack)
+              [.i64 (UInt64.ofNat want - UInt64.ofNat sm.pages)] locs5 st =
+            if oracle st.growCount Lyt.memStack (want - sm.pages) then
+              .normal [.i64 (UInt64.ofNat sm.pages)] locs5
+                { st with
+                  mems := st.mems.set Lyt.memStack
+                    { sm with pages := want, data := sm.data ++ Array.replicate ((want - sm.pages) * pageSize) 0 } hmLt
+                  growCount := st.growCount + 1 }
+            else
+              .normal [.i64 0xFFFFFFFFFFFFFFFF] locs5 { st with growCount := st.growCount + 1 } := by
+          simp only [stepInstr, hmLt, ↓reduceDIte, hsmArr, hsmWf.2.1, memAddrNat, hdWant,
+            maxPagesOf, ↓reduceIte, hsmWf.2.2.1, Option.getD_some, hwantLim,
+            show want ≤ maxPages64 by omega, hwantLeCap, decide_true, Bool.and_true]
+        rw [show bGrow5 = [.local_get 3, .local_get 1, .i64_sub] ++ ([.memory_grow Lyt.memStack] ++
+            [.i64_const 0xFFFFFFFFFFFFFFFF, .i64_eq,
+             .if_ .empty [
+               .local_get 2, .local_get 1, .i64_sub, .memory_grow Lyt.memStack,
+               .i64_const 0xFFFFFFFFFFFFFFFF, .i64_eq,
+               .if_ .empty [.i32_const 1, .global_set Lyt.gStatus] []] []]) from rfl]
+        rw [stepInstrs_append]
+        have hsub1_step : stepInstrs mod oracle kL kC 0 [0] [.local_get 3, .local_get 1, .i64_sub] [] locs5 st =
+            .normal [.i64 (UInt64.ofNat want - UInt64.ofNat sm.pages)] locs5 st := by
+          simp only [stepInstrs, stepInstr, locs5, toArray_getElem?_succ, toArray_getElem?_zero]
+        rw [hsub1_step]; dsimp only []; rw [stepInstrs_append, stepInstrs_cons, hgrow1]
+        cases hor1 : oracle st.growCount Lyt.memStack (want - sm.pages) with
+        | true =>
+          simp only [↓reduceIte, stepInstrs_nil]
+          let sm1 : MemInst := { sm with pages := want, data := sm.data ++ Array.replicate ((want - sm.pages) * pageSize) 0 }
+          let st1 : Store := { st with mems := st.mems.set Lyt.memStack sm1 hmLt, growCount := st.growCount + 1 }
+          have hfin : stepInstrs mod oracle kL kC 0 [0]
+              [.i64_const 0xFFFFFFFFFFFFFFFF, .i64_eq,
+               .if_ .empty [
+                 .local_get 2, .local_get 1, .i64_sub, .memory_grow Lyt.memStack,
+                 .i64_const 0xFFFFFFFFFFFFFFFF, .i64_eq,
+                 .if_ .empty [.i32_const 1, .global_set Lyt.gStatus] []] []]
+              [.i64 (UInt64.ofNat sm.pages)] locs5 st1 = .normal [] locs5 st1 := by
+            simp only [stepInstrs, stepInstr, hneNeg1, boolToI32_false, bne_self_eq_false,
+              Bool.false_eq_true, ↓reduceIte, BlockType.results, List.length_nil, List.reverse_nil,
+              valsMatchTypes, beq_self_eq_true, Bool.and_self, List.nil_append]
+          rw [hfin]; right
+          obtain ⟨hsm1Wf, hsz1, _⟩ := stackMem_grow_wf hsmWf (want - sm.pages) (by omega)
+          have hsm1Eq : sm1 = { sm with pages := sm.pages + (want - sm.pages), data := sm.data ++ Array.replicate ((want - sm.pages) * pageSize) 0 } := by
+            simp only [sm1, hwantLim]
+          rw [← hsm1Eq] at hsm1Wf hsz1
+          obtain ⟨hrel1, hfr1⟩ := memRel_updateStackMem hm hrel hfrozLt hmLt sm1 (st.growCount + 1) hsm1Wf
+          refine ⟨st1, rfl, Or.inr ⟨rfl, hrel1, hfr1, hleCap, sm, sm1, hsmGet, ?_, hsz1,
+            Nat.le_trans hneedCovers (Nat.mul_le_mul_right 8192 hwantGeNeed),
+            fun k hk => by dsimp only [sm1]; exact Array.getElem_append_left hk⟩⟩
+          dsimp only [st1]
+          rw [Array.getElem?_eq_getElem (by rw [Array.size_set]; exact hmLt), Array.getElem_set_self]
+        | false =>
+          simp only [Bool.false_eq_true, ↓reduceIte, stepInstrs_nil]
+          let st1 : Store := { st with growCount := st.growCount + 1 }
+          have hgrow2 :
+              stepInstr mod oracle kL kC 0 [0, 0] (.memory_grow Lyt.memStack)
+                [.i64 (UInt64.ofNat need - UInt64.ofNat sm.pages)] locs5 st1 =
+              if oracle (st.growCount + 1) Lyt.memStack (need - sm.pages) then
+                .normal [.i64 (UInt64.ofNat sm.pages)] locs5
+                  { st with
+                    mems := st.mems.set Lyt.memStack
+                      { sm with pages := need, data := sm.data ++ Array.replicate ((need - sm.pages) * pageSize) 0 } hmLt
+                    growCount := st.growCount + 2 }
+              else
+                .normal [.i64 0xFFFFFFFFFFFFFFFF] locs5 { st with growCount := st.growCount + 2 } := by
+            simp only [stepInstr, st1, hmLt, ↓reduceDIte, hsmArr, hsmWf.2.1, memAddrNat, hdNeed,
+              maxPagesOf, ↓reduceIte, hsmWf.2.2.1, Option.getD_some, hneedLim,
+              show need ≤ maxPages64 by omega, hneedLe, decide_true, Bool.and_true]
+          rw [stepInstrs_cons]; simp only [stepInstr]
+          rw [stepInstrs_cons]; simp only [stepInstr, beq_self_eq_true, boolToI32_true]
+          rw [stepInstrs_cons, stepInstr_if_empty_true]
+          rw [show ([.local_get 2, .local_get 1, .i64_sub, .memory_grow Lyt.memStack,
+              .i64_const 0xFFFFFFFFFFFFFFFF, .i64_eq,
+              .if_ .empty [.i32_const 1, .global_set Lyt.gStatus] []] : List Instr) =
+            [.local_get 2, .local_get 1, .i64_sub] ++ ([.memory_grow Lyt.memStack] ++
+            [.i64_const 0xFFFFFFFFFFFFFFFF, .i64_eq,
+             .if_ .empty [.i32_const 1, .global_set Lyt.gStatus] []]) from rfl]
+          rw [stepInstrs_append]
+          have hsub2_step : stepInstrs mod oracle kL kC 0 [0, 0] [.local_get 2, .local_get 1, .i64_sub] [] locs5 st1 =
+              .normal [.i64 (UInt64.ofNat need - UInt64.ofNat sm.pages)] locs5 st1 := by
+            simp only [stepInstrs, stepInstr, locs5, toArray_getElem?_succ, toArray_getElem?_zero]
+          rw [hsub2_step]; dsimp only []; rw [stepInstrs_append, stepInstrs_cons, hgrow2]
+          cases hor2 : oracle (st.growCount + 1) Lyt.memStack (need - sm.pages) with
+          | true =>
+            simp only [↓reduceIte, stepInstrs_nil]
+            let sm2 : MemInst := { sm with pages := need, data := sm.data ++ Array.replicate ((need - sm.pages) * pageSize) 0 }
+            let st2 : Store := { st with mems := st.mems.set Lyt.memStack sm2 hmLt, growCount := st.growCount + 2 }
+            have hfin2 : stepInstrs mod oracle kL kC 0 [0, 0]
+                [.i64_const 0xFFFFFFFFFFFFFFFF, .i64_eq,
+                 .if_ .empty [.i32_const 1, .global_set Lyt.gStatus] []]
+                [.i64 (UInt64.ofNat sm.pages)] locs5 st2 = .normal [] locs5 st2 := by
+              simp only [stepInstrs, stepInstr, hneNeg1, boolToI32_false, bne_self_eq_false,
+                Bool.false_eq_true, ↓reduceIte, BlockType.results, List.length_nil, List.reverse_nil,
+                valsMatchTypes, beq_self_eq_true, Bool.and_self, List.nil_append]
+            rw [hfin2]; dsimp only []; right
+            obtain ⟨hsm2Wf, hsz2, _⟩ := stackMem_grow_wf hsmWf (need - sm.pages) (by omega)
+            have hsm2Eq : sm2 = { sm with pages := sm.pages + (need - sm.pages), data := sm.data ++ Array.replicate ((need - sm.pages) * pageSize) 0 } := by
+              simp only [sm2, hneedLim]
+            rw [← hsm2Eq] at hsm2Wf hsz2
+            obtain ⟨hrel2, hfr2⟩ := memRel_updateStackMem hm hrel hfrozLt hmLt sm2 (st.growCount + 2) hsm2Wf
+            refine ⟨st2, rfl, Or.inr ⟨rfl, hrel2, hfr2, hleCap, sm, sm2, hsmGet, ?_, hsz2,
+              hneedCovers, fun k hk => by dsimp only [sm2]; exact Array.getElem_append_left hk⟩⟩
+            dsimp only [st2]
+            rw [Array.getElem?_eq_getElem (by rw [Array.size_set]; exact hmLt), Array.getElem_set_self]
+          | false =>
+            simp only [Bool.false_eq_true, ↓reduceIte, stepInstrs_nil]
+            let st2 : Store := { st with growCount := st.growCount + 2 }
+            let stExh : Store := { st2 with globals := st2.globals.set Lyt.gStatus (.i32 1) hstatLt }
+            have hfin2 : stepInstrs mod oracle kL kC 0 [0, 0]
+                [.i64_const 0xFFFFFFFFFFFFFFFF, .i64_eq,
+                 .if_ .empty [.i32_const 1, .global_set Lyt.gStatus] []]
+                [.i64 0xFFFFFFFFFFFFFFFF] locs5 st2 = .normal [] locs5 stExh := by
+              simp only [stepInstrs, stepInstr, beq_self_eq_true, boolToI32_true, h1ne0,
+                hstatDecl, st2, hstatLt, ↓reduceDIte, hstatGet, Val.ty, ↓reduceIte, stExh,
+                BlockType.results, List.length_nil, List.reverse_nil, valsMatchTypes,
+                Bool.and_self, List.nil_append]
+            rw [hfin2]; dsimp only []; right
+            refine ⟨stExh, rfl, Or.inl ?_⟩
+            dsimp only [stExh, st2]
+            rw [Array.getElem?_eq_getElem (by rw [Array.size_set]; exact hstatLt), Array.getElem_set_self]
 
 end ConAguaWasm.Compiler
 

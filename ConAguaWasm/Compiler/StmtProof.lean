@@ -18,18 +18,50 @@ open ConAguaWasm.Wasm
 
 structure ProgModWf (tab : L.Tab) (Lyt : WasmLayout) (fnTree : L.NTree)
     (p : L.Prog) (mod : Module) extends ModuleWfFor tab Lyt mod where
+  directRank : Array Nat
+  nFnsEq : Lyt.nFns = p.length
+  nFnsLt : Lyt.nFns < 2 ^ 32
   treeEq : fnIdxTree p = some fnTree
   fnsEq : ∀ i < p.length,
-    mod.funcs[Lyt.fnOfL i]? = (p[i]?).map (fun (_, fd) => compileFn tab Lyt fnTree fd)
+    mod.funcs[Lyt.fnOfL i]? = (p[i]?).map (fun (_, fd) => compileOneFn tab Lyt fnTree (progNLocals p) directRank i fd)
+  rankWf : directRankWf p fnTree directRank maxDirectRank = true
   allFns : ∀ f fd, (f, fd) ∈ p → fnWf tab fnTree (progParamArity p) fd = true
   maxParamsGeFn : ∀ f fd, (f, fd) ∈ p → fd.nparams ≤ Lyt.maxParams
+  maxLocalsGeFn : ∀ f fd, (f, fd) ∈ p → fd.nlocals ≤ Lyt.maxLocals
+  maxLocalsLe : 3 + Lyt.maxLocals ≤ capWords
+  frozenWLt : ∀ j ∈ Lyt.frozenW, j < Lyt.nw
 
-theorem mod_fnOfL {tab : L.Tab} {Lyt : WasmLayout} {fnTree : L.NTree} {p : L.Prog} {mod : Module}
+theorem mod_fnOfL_direct {tab : L.Tab} {Lyt : WasmLayout} {fnTree : L.NTree} {p : L.Prog} {mod : Module}
     (hp : ProgModWf tab Lyt fnTree p mod) {idx : Nat} {f : L.FnName} {fd : L.FunDecl}
-    (hget : p[idx]? = some (f, fd)) :
+    (hget : p[idx]? = some (f, fd)) (hdir : 0 < hp.directRank.getD idx 0) :
     mod.funcs[Lyt.fnOfL idx]? = some (compileFn tab Lyt fnTree fd) := by
   have hlt : idx < p.length := (List.getElem?_eq_some_iff.mp hget).1
-  rw [hp.fnsEq idx hlt, hget]; rfl
+  rw [hp.fnsEq idx hlt, hget]
+  simp only [Option.map_some, compileOneFn, hdir, ↓reduceIte]
+
+theorem mod_fnOfL_cfg {tab : L.Tab} {Lyt : WasmLayout} {fnTree : L.NTree} {p : L.Prog} {mod : Module}
+    (hp : ProgModWf tab Lyt fnTree p mod) {idx : Nat} {f : L.FnName} {fd : L.FunDecl}
+    (hget : p[idx]? = some (f, fd)) (hcfg : hp.directRank.getD idx 0 = 0) :
+    mod.funcs[Lyt.fnOfL idx]? = some (compileCfgFn tab Lyt fnTree (progNLocals p) hp.directRank idx fd) := by
+  have hlt : idx < p.length := (List.getElem?_eq_some_iff.mp hget).1
+  rw [hp.fnsEq idx hlt, hget]
+  simp only [Option.map_some, compileOneFn, hcfg, Nat.lt_irrefl, ↓reduceIte]
+
+theorem directRank_body_direct {tab : L.Tab} {Lyt : WasmLayout} {fnTree : L.NTree} {p : L.Prog} {mod : Module}
+    (hp : ProgModWf tab Lyt fnTree p mod) {idx : Nat} {f : L.FnName} {fd : L.FunDecl}
+    (hget : p[idx]? = some (f, fd)) (hdir : 0 < hp.directRank.getD idx 0) :
+    stmtOnlyDirect fnTree hp.directRank fd.body = true := by
+  have hwf := hp.rankWf
+  simp only [directRankWf, List.all_eq_true] at hwf
+  have hmem : ((f, fd), idx) ∈ p.zipIdx := by
+    have hlt : idx < p.length := (List.getElem?_eq_some_iff.mp hget).1
+    have hgetZ : (p.zipIdx)[idx]? = some ((f, fd), idx) := by
+      simp [List.getElem?_zipIdx, hget]
+    exact List.mem_of_getElem? hgetZ
+  have hfn := hwf ((f, fd), idx) hmem
+  simp only [fnDirectRankWf, beq_iff_eq, show hp.directRank.getD idx 0 ≠ 0 by omega,
+    ↓reduceIte, Bool.and_eq_true] at hfn
+  exact stmtOnlyDirect_of_callsBelow fd.body hfn.2
 
 /-! ## Clean structured-control and global/local step lemmas -/
 
@@ -215,7 +247,7 @@ theorem evalInstr_local_set_i64 (mod : Module) (oracle : GrowOracle) (fuel fnRet
 
 /-! ## Store-update helpers preserving `MemRel` and `LFrame` -/
 
-private theorem memRel_set_global {tab : L.Tab} {Lyt : WasmLayout} {frozenRO : Bool}
+theorem memRel_set_global {tab : L.Tab} {Lyt : WasmLayout} {frozenRO : Bool}
     {m : L.Mem} {st : Store} (hrel : MemRel tab Lyt frozenRO m st)
     {g : Nat} (hlt : g < st.globals.size) (v : Val)
     (hStatus : g ≠ Lyt.gStatus) (hFrozen : g ≠ Lyt.gFrozenRO)
@@ -223,12 +255,14 @@ private theorem memRel_set_global {tab : L.Tab} {Lyt : WasmLayout} {frozenRO : B
     (hFuel : g = Lyt.gFuel → ∃ w, v = .i64 w)
     (hRes : ∀ i < Lyt.nres, g = Lyt.gRes i → ∃ w, v = .i64 w)
     (hGVar : ∀ gv : L.GVar, gv.id < tab.ng → g ≠ Lyt.gVar gv.id)
-    (hLen : ∀ p, g ≠ Lyt.gLen p)
+    (hLen8 : ∀ a, tab.dom8 a = true → g ≠ Lyt.gLen (tab.pos8 a))
+    (hLen64 : ∀ s, tab.dom64 s = true → g ≠ Lyt.gLen (tab.pos64 s))
     (hExtra : (g = Lyt.gSolLen → ∃ w, v = .i64 w) ∧
               (g = Lyt.gBufLen → ∃ w, v = .i64 w) ∧
-              (g = Lyt.gBufPhase → ∃ w, v = .i64 w)) :
+              (g = Lyt.gBufPhase → ∃ w, v = .i64 w))
+    (hTramp : g < Lyt.gFP ∨ ∃ w, v = .i64 w) :
     MemRel tab Lyt frozenRO m { st with globals := st.globals.set g v hlt } := by
-  refine ⟨hrel.memsSize, by simp [hrel.globsSize], ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, hrel.romRel, ?_⟩
+  refine ⟨hrel.memsSize, by simp [hrel.globsSize], ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, hrel.romRel, ?_, ?_⟩
   · rw [Array.getElem?_set_ne hlt hStatus]; exact hrel.statusVal
   · rw [Array.getElem?_set_ne hlt hFrozen]; exact hrel.frozenROVal
   · by_cases he : g = Lyt.gErrcode
@@ -251,10 +285,10 @@ private theorem memRel_set_global {tab : L.Tab} {Lyt : WasmLayout} {frozenRO : B
     rw [Array.getElem?_set_ne hlt (hGVar gv hgv)]; exact hrel.globsRel gv hgv
   · intro a ha
     obtain ⟨len, mem, hgl, hm, ha8⟩ := hrel.arr8Rel a ha
-    exact ⟨len, mem, by rw [Array.getElem?_set_ne hlt (hLen (tab.pos8 a))]; exact hgl, hm, ha8⟩
+    exact ⟨len, mem, by rw [Array.getElem?_set_ne hlt (hLen8 a ha)]; exact hgl, hm, ha8⟩
   · intro s hs
     obtain ⟨len, mem, hgl, hm, ha64⟩ := hrel.arr64Rel s hs
-    exact ⟨len, mem, by rw [Array.getElem?_set_ne hlt (hLen (tab.pos64 s))]; exact hgl, hm, ha64⟩
+    exact ⟨len, mem, by rw [Array.getElem?_set_ne hlt (hLen64 s hs)]; exact hgl, hm, ha64⟩
   · refine ⟨?_, ?_, ?_⟩
     · by_cases h : g = Lyt.gSolLen
       · obtain ⟨w, rfl⟩ := hExtra.1 h; subst h
@@ -268,6 +302,12 @@ private theorem memRel_set_global {tab : L.Tab} {Lyt : WasmLayout} {frozenRO : B
       · obtain ⟨w, rfl⟩ := hExtra.2.2 h; subst h
         exact ⟨w, by rw [Array.getElem?_set_self hlt]⟩
       · rw [Array.getElem?_set_ne hlt h]; exact hrel.extraGlobsTy.2.2
+  · rcases hTramp with hltFP | ⟨w, rfl⟩
+    · exact hrel.trampWf.of_setGlob_lt hlt v hltFP
+    · refine ⟨hrel.trampWf.stackMem, fun k hk1 hk2 => ?_, hrel.trampWf.tablesEq⟩
+      by_cases hgk : g = k
+      · subst hgk; exact ⟨w, Array.getElem?_set_self hlt⟩
+      · rw [Array.getElem?_set_ne hlt hgk]; exact hrel.trampWf.trampGlobs k hk1 hk2
 
 private theorem lframe_set_global {tab : L.Tab} {Lyt : WasmLayout} {frozenRO : Bool}
     {m : L.Mem} {st : Store} {g : Nat} (hlt : g < st.globals.size) (v : Val)
@@ -283,6 +323,32 @@ private theorem lframe_set_global {tab : L.Tab} {Lyt : WasmLayout} {frozenRO : B
    ⟨rfl, rfl, rfl⟩,
    fun _ => ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩⟩
 
+theorem MemRel.setTrampGlob {tab : L.Tab} {Lyt : WasmLayout} {mod : Module} {frozenRO : Bool}
+    {m : L.Mem} {st : Store} (hm : ModuleWfFor tab Lyt mod) (hrel : MemRel tab Lyt frozenRO m st)
+    {g : Nat} (hge : Lyt.gFP ≤ g) (hlt : g < st.globals.size) (w : L.Word) :
+    MemRel tab Lyt frozenRO m { st with globals := st.globals.set g (.i64 w) hlt } ∧
+    LFrame tab Lyt frozenRO m m st { st with globals := st.globals.set g (.i64 w) hlt } := by
+  have hng := hm.ngEq; have hnb := hm.nbEq; have hnw := hm.nwEq
+  have hgfp : Lyt.gFP = Lyt.gSolLen + 3 := rfl
+  have hsol : Lyt.gSolLen = 4 + Lyt.nres + Lyt.ng + Lyt.nb + Lyt.nw := rfl
+  refine ⟨memRel_set_global hrel hlt (.i64 w)
+      (by simp only [WasmLayout.gStatus] at *; omega)
+      (by simp only [WasmLayout.gFrozenRO] at *; omega)
+      (fun _ => ⟨w, rfl⟩)
+      (fun _ => ⟨w, rfl⟩)
+      (fun _ _ _ => ⟨w, rfl⟩)
+      (fun gv hgv => by simp only [WasmLayout.gVar]; omega)
+      (fun a ha => by have := tab.pos8_lt ha; simp only [WasmLayout.gLen]; omega)
+      (fun s hs => by have := (tab.pos64_lt hs).2; simp only [WasmLayout.gLen]; omega)
+      ⟨fun _ => ⟨w, rfl⟩, fun _ => ⟨w, rfl⟩, fun _ => ⟨w, rfl⟩⟩
+      (Or.inr ⟨w, rfl⟩),
+    lframe_set_global hlt (.i64 w)
+      (by simp only [WasmLayout.gFrozenRO]; omega)
+      (fun p hp => by simp only [WasmLayout.gLen]; omega)
+      (by omega)
+      (by simp only [WasmLayout.gBufLen]; omega)
+      (by simp only [WasmLayout.gBufPhase]; omega)⟩
+
 theorem MemRel.setFuel {tab : L.Tab} {Lyt : WasmLayout} {frozenRO : Bool}
     {m : L.Mem} {st : Store} (hrel : MemRel tab Lyt frozenRO m st)
     (hlt : Lyt.gFuel < st.globals.size) (F : L.Word) :
@@ -294,10 +360,12 @@ theorem MemRel.setFuel {tab : L.Tab} {Lyt : WasmLayout} {frozenRO : Bool}
       (fun _ => ⟨F, rfl⟩)
       (fun i _ h => by simp only [WasmLayout.gFuel, WasmLayout.gRes] at h; omega)
       (fun gv _ => by simp only [WasmLayout.gFuel, WasmLayout.gVar]; omega)
-      (fun p => by simp only [WasmLayout.gFuel, WasmLayout.gLen]; omega)
+      (fun a _ => by simp only [WasmLayout.gFuel, WasmLayout.gLen]; omega)
+      (fun s _ => by simp only [WasmLayout.gFuel, WasmLayout.gLen]; omega)
       ⟨fun h => by simp only [WasmLayout.gFuel, WasmLayout.gSolLen] at h; omega,
        fun h => by simp only [WasmLayout.gFuel, WasmLayout.gBufLen, WasmLayout.gSolLen] at h; omega,
-       fun h => by simp only [WasmLayout.gFuel, WasmLayout.gBufPhase, WasmLayout.gSolLen] at h; omega⟩,
+       fun h => by simp only [WasmLayout.gFuel, WasmLayout.gBufPhase, WasmLayout.gSolLen] at h; omega⟩
+      (Or.inr ⟨F, rfl⟩),
     lframe_set_global hlt (.i64 F)
       (by simp [WasmLayout.gFuel, WasmLayout.gFrozenRO])
       (fun p _ => by simp only [WasmLayout.gFuel, WasmLayout.gLen]; omega)
@@ -317,10 +385,12 @@ theorem MemRel.setRes {tab : L.Tab} {Lyt : WasmLayout} {frozenRO : Bool}
       (fun h => by simp only [WasmLayout.gRes, WasmLayout.gFuel] at h; omega)
       (fun _ _ _ => ⟨v, rfl⟩)
       (fun gv _ => by simp only [WasmLayout.gRes, WasmLayout.gVar]; omega)
-      (fun p => by simp only [WasmLayout.gRes, WasmLayout.gLen]; omega)
+      (fun a _ => by simp only [WasmLayout.gRes, WasmLayout.gLen]; omega)
+      (fun s _ => by simp only [WasmLayout.gRes, WasmLayout.gLen]; omega)
       ⟨fun h => by simp only [WasmLayout.gRes, WasmLayout.gSolLen] at h; omega,
        fun h => by simp only [WasmLayout.gRes, WasmLayout.gBufLen, WasmLayout.gSolLen] at h; omega,
-       fun h => by simp only [WasmLayout.gRes, WasmLayout.gBufPhase, WasmLayout.gSolLen] at h; omega⟩,
+       fun h => by simp only [WasmLayout.gRes, WasmLayout.gBufPhase, WasmLayout.gSolLen] at h; omega⟩
+      (Or.inr ⟨v, rfl⟩),
     lframe_set_global hlt (.i64 v)
       (by simp only [WasmLayout.gRes, WasmLayout.gFrozenRO]; omega)
       (fun p _ => by simp only [WasmLayout.gRes, WasmLayout.gLen]; omega)
@@ -340,10 +410,12 @@ theorem MemRel.setErrcode {tab : L.Tab} {Lyt : WasmLayout} {frozenRO : Bool}
       (fun h => by simp [WasmLayout.gErrcode, WasmLayout.gFuel] at h)
       (fun _ _ h => by simp only [WasmLayout.gErrcode, WasmLayout.gRes] at h; omega)
       (fun gv _ => by simp only [WasmLayout.gErrcode, WasmLayout.gVar]; omega)
-      (fun p => by simp only [WasmLayout.gErrcode, WasmLayout.gLen]; omega)
+      (fun a _ => by simp only [WasmLayout.gErrcode, WasmLayout.gLen]; omega)
+      (fun s _ => by simp only [WasmLayout.gErrcode, WasmLayout.gLen]; omega)
       ⟨fun h => by simp only [WasmLayout.gErrcode, WasmLayout.gSolLen] at h; omega,
        fun h => by simp only [WasmLayout.gErrcode, WasmLayout.gBufLen, WasmLayout.gSolLen] at h; omega,
-       fun h => by simp only [WasmLayout.gErrcode, WasmLayout.gBufPhase, WasmLayout.gSolLen] at h; omega⟩,
+       fun h => by simp only [WasmLayout.gErrcode, WasmLayout.gBufPhase, WasmLayout.gSolLen] at h; omega⟩
+      (Or.inr ⟨k, rfl⟩),
     lframe_set_global hlt (.i64 k)
       (by simp [WasmLayout.gErrcode, WasmLayout.gFrozenRO])
       (fun p _ => by simp only [WasmLayout.gErrcode, WasmLayout.gLen]; omega)
@@ -359,7 +431,7 @@ theorem MemRel.setGVar {tab : L.Tab} {Lyt : WasmLayout} {mod : Module} {frozenRO
   have hng := hm.ngEq
   have hneLen : ∀ p, Lyt.gVar g.id ≠ Lyt.gLen p := fun p => by
     simp only [WasmLayout.gVar, WasmLayout.gLen]; omega
-  refine ⟨⟨hrel.memsSize, by simp [hrel.globsSize], ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, hrel.romRel, ?_⟩,
+  refine ⟨⟨hrel.memsSize, by simp [hrel.globsSize], ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, hrel.romRel, ?_, ?_⟩,
     ⟨fun p _ => Array.getElem?_set_ne hlt (hneLen p),
      Array.getElem?_set_ne hlt (by simp only [WasmLayout.gVar, WasmLayout.gFrozenRO]; omega),
      ⟨Array.getElem?_set_ne hlt (by simp only [WasmLayout.gVar, WasmLayout.gSolLen]; omega),
@@ -392,6 +464,7 @@ theorem MemRel.setGVar {tab : L.Tab} {Lyt : WasmLayout} {mod : Module} {frozenRO
     · rw [Array.getElem?_set_ne hlt (by simp only [WasmLayout.gVar, WasmLayout.gSolLen]; omega)]; exact hrel.extraGlobsTy.1
     · rw [Array.getElem?_set_ne hlt (by simp only [WasmLayout.gVar, WasmLayout.gBufLen, WasmLayout.gSolLen]; omega)]; exact hrel.extraGlobsTy.2.1
     · rw [Array.getElem?_set_ne hlt (by simp only [WasmLayout.gVar, WasmLayout.gBufPhase, WasmLayout.gSolLen]; omega)]; exact hrel.extraGlobsTy.2.2
+  · exact hrel.trampWf.of_setGlob_lt hlt (.i64 v) (by simp only [WasmLayout.gVar, WasmLayout.gFP, WasmLayout.gSolLen]; omega)
 
 theorem LFrame.setStatus {tab : L.Tab} {Lyt : WasmLayout} {frozenRO : Bool}
     {m : L.Mem} {st : Store} (hlt : Lyt.gStatus < st.globals.size) (s : UInt32) :
@@ -432,7 +505,7 @@ private theorem evalInstrs_zeroResRange {tab : L.Tab} {Lyt : WasmLayout} {mod : 
     have hi : start + n < Lyt.nres := by omega
     obtain ⟨v0, hv0⟩ := hrel1.resTy (start + n) hi
     have hgLt : Lyt.gRes (start + n) < Lyt.totalGlobals := by
-      simp only [WasmLayout.gRes, WasmLayout.totalGlobals, WasmLayout.gBufPhase, WasmLayout.gSolLen]; omega
+      simp only [WasmLayout.gRes, WasmLayout.totalGlobals, WasmLayout.gSolLen]; omega
     have hstep := evalInstr_global_set hm oracle fuel fnRet lbls (v := .i64 0) stk locs st1 hgLt hv0 rfl
     have hlt1 := (Array.getElem?_eq_some_iff.mp hv0).1
     let st2 : Store := { st1 with globals := st1.globals.set (Lyt.gRes (start + n)) (.i64 0) hlt1 }
@@ -515,7 +588,7 @@ theorem evalInstrs_storeRes {tab : L.Tab} {Lyt : WasmLayout} {mod : Module}
     have hi : vs.length < Lyt.nres := by omega
     obtain ⟨v0, hv0⟩ := hrel.resTy vs.length hi
     have hgLt : Lyt.gRes vs.length < Lyt.totalGlobals := by
-      simp only [WasmLayout.gRes, WasmLayout.totalGlobals, WasmLayout.gBufPhase, WasmLayout.gSolLen]; omega
+      simp only [WasmLayout.gRes, WasmLayout.totalGlobals, WasmLayout.gSolLen]; omega
     have hlt0 := (Array.getElem?_eq_some_iff.mp hv0).1
     let st1 : Store := { st with globals := st.globals.set (Lyt.gRes vs.length) (.i64 v) hlt0 }
     have ⟨hrel1, hfr1⟩ := hrel.setRes hi hlt0 v
@@ -1624,6 +1697,7 @@ private theorem evalInstrs_compileStmt_go {tab : L.Tab} {Lyt : WasmLayout} {fnTr
         (∀ d, brkDepth = some d → lbls[d]? = some 0) →
         MemRel tab Lyt frozenRO m st → LocRel nloc loc locs →
         st.globals[Lyt.gFuel]? = some (.i64 F) →
+        stmtOnlyDirect fnTree hp.directRank s = true →
         StmtPost tab Lyt p frozenRO brkDepth s nloc m loc st F
           (evalInstrs mod oracle wf' 0 lbls (compileStmt tab Lyt fnTree nloc brkDepth s) [] locs st))
       (s : L.Stmt) (nloc : Nat) (brkDepth : Option Nat) (lbls : List Nat)
@@ -1633,11 +1707,12 @@ private theorem evalInstrs_compileStmt_go {tab : L.Tab} {Lyt : WasmLayout} {fnTr
       MemRel tab Lyt frozenRO m st →
       LocRel nloc loc locs →
       st.globals[Lyt.gFuel]? = some (.i64 F) →
+      stmtOnlyDirect fnTree hp.directRank s = true →
       StmtPost tab Lyt p frozenRO brkDepth s nloc m loc st F
         (evalInstrs mod oracle wasmFuel 0 lbls (compileStmt tab Lyt fnTree nloc brkDepth s) [] locs st)
-  | _, _, .skip, _, _, _, m, loc, locs, st, F, _, _, hrel, hloc, hfuel =>
+  | _, _, .skip, _, _, _, m, loc, locs, st, F, _, _, hrel, hloc, hfuel, _ =>
     ⟨rfl, m, loc, F, Nat.le_refl _, rfl, hrel, LFrame.refl .., hloc, hfuel⟩
-  | wasmFuel, _, .set x e, nloc, _, lbls, m, loc, locs, st, F, hwf, _, hrel, hloc, hfuel => by
+  | wasmFuel, _, .set x e, nloc, _, lbls, m, loc, locs, st, F, hwf, _, hrel, hloc, hfuel, _ => by
     simp only [stmtWf, Bool.and_eq_true, decide_eq_true_eq] at hwf
     obtain ⟨hx, hwe⟩ := hwf
     simp only [compileStmt]; rw [evalInstrs_append]
@@ -1653,7 +1728,7 @@ private theorem evalInstrs_compileStmt_go {tab : L.Tab} {Lyt : WasmLayout} {fnTr
       simp only [L.exec, L.step, L.setLoc, L.St.setLoc, StateT.run, bind, StateT.bind, Except.bind,
         pure, StateT.pure, Except.pure, modify, modifyGet, MonadStateOf.modifyGet, StateT.modifyGet] at hev ⊢
       rw [hev]
-  | wasmFuel, _, .st8 a i e, nloc, _, lbls, m, loc, locs, st, F, hwf, _, hrel, hloc, hfuel => by
+  | wasmFuel, _, .st8 a i e, nloc, _, lbls, m, loc, locs, st, F, hwf, _, hrel, hloc, hfuel, _ => by
     simp only [stmtWf, Bool.and_eq_true] at hwf
     obtain ⟨⟨ha, hwi⟩, hwe⟩ := hwf
     have hp8 : tab.pos8 a < Lyt.nb := by rw [hp.toModuleWfFor.nbEq]; exact tab.pos8_lt ha
@@ -1685,7 +1760,7 @@ private theorem evalInstrs_compileStmt_go {tab : L.Tab} {Lyt : WasmLayout} {fnTr
             StateT.pure, Except.pure, get, getThe, MonadStateOf.get, set, MonadStateOf.set,
             StateT.get] at hei hee ⊢
           rw [hei]; dsimp only []; rw [hee]; simp only [hlt, ↓reduceIte]; rfl
-  | wasmFuel, _, .st64 a i e, nloc, _, lbls, m, loc, locs, st, F, hwf, _, hrel, hloc, hfuel => by
+  | wasmFuel, _, .st64 a i e, nloc, _, lbls, m, loc, locs, st, F, hwf, _, hrel, hloc, hfuel, _ => by
     simp only [stmtWf, Bool.and_eq_true] at hwf
     obtain ⟨⟨ha, hwi⟩, hwe⟩ := hwf
     have hj := wordIdx_lt hp.toModuleWfFor ha
@@ -1717,7 +1792,7 @@ private theorem evalInstrs_compileStmt_go {tab : L.Tab} {Lyt : WasmLayout} {fnTr
             StateT.pure, Except.pure, get, getThe, MonadStateOf.get, set, MonadStateOf.set,
             StateT.get] at hei hee ⊢
           rw [hei]; dsimp only []; rw [hee]; simp only [hlt, ↓reduceIte]; rfl
-  | wasmFuel, _, .st64t a t i e, nloc, _, lbls, m, loc, locs, st, F, hwf, _, hrel, hloc, hfuel => by
+  | wasmFuel, _, .st64t a t i e, nloc, _, lbls, m, loc, locs, st, F, hwf, _, hrel, hloc, hfuel, _ => by
     simp only [stmtWf, Bool.and_eq_true] at hwf
     obtain ⟨⟨⟨ha, hwt⟩, hwi⟩, hwe⟩ := hwf
     have hj0 := wordIdx_lt hp.toModuleWfFor (tab.adj64 a ha).1
@@ -1754,7 +1829,7 @@ private theorem evalInstrs_compileStmt_go {tab : L.Tab} {Lyt : WasmLayout} {fnTr
               StateT.pure, Except.pure, get, getThe, MonadStateOf.get, set, MonadStateOf.set,
               StateT.get] at het hei hee ⊢
             rw [het]; dsimp only []; rw [hei]; dsimp only []; rw [hee]; simp only [hlt, ↓reduceIte]; rfl
-  | wasmFuel, _, .st32t a t i e, nloc, _, lbls, m, loc, locs, st, F, hwf, _, hrel, hloc, hfuel => by
+  | wasmFuel, _, .st32t a t i e, nloc, _, lbls, m, loc, locs, st, F, hwf, _, hrel, hloc, hfuel, _ => by
     simp only [stmtWf, Bool.and_eq_true] at hwf
     obtain ⟨⟨⟨ha, hwt⟩, hwi⟩, hwe⟩ := hwf
     have hj0 := wordIdx_lt hp.toModuleWfFor (tier32Dom_dom0 ha)
@@ -1805,7 +1880,7 @@ private theorem evalInstrs_compileStmt_go {tab : L.Tab} {Lyt : WasmLayout} {fnTr
               StateT.pure, Except.pure, get, getThe, MonadStateOf.get, set, MonadStateOf.set,
               StateT.get] at het hei hee ⊢
             rw [het]; dsimp only []; rw [hei]; dsimp only []; rw [hee]; simp only [hlt, ↓reduceIte]; rfl
-  | wasmFuel, _, .gset g e, nloc, _, lbls, m, loc, locs, st, F, hwf, _, hrel, hloc, hfuel => by
+  | wasmFuel, _, .gset g e, nloc, _, lbls, m, loc, locs, st, F, hwf, _, hrel, hloc, hfuel, _ => by
     simp only [stmtWf, Bool.and_eq_true, decide_eq_true_eq] at hwf
     obtain ⟨hg, hwe⟩ := hwf
     simp only [compileStmt]; rw [evalInstrs_append]
@@ -1817,7 +1892,7 @@ private theorem evalInstrs_compileStmt_go {tab : L.Tab} {Lyt : WasmLayout} {fnTr
       have hget := hrel.globsRel g hg
       have hgLt : Lyt.gVar g.id < Lyt.totalGlobals := by
         have := hp.toModuleWfFor.ngEq
-        simp only [WasmLayout.gVar, WasmLayout.totalGlobals, WasmLayout.gBufPhase, WasmLayout.gSolLen]; omega
+        simp only [WasmLayout.gVar, WasmLayout.totalGlobals, WasmLayout.gSolLen]; omega
       rw [evalInstr_global_set_i64 hp.toModuleWfFor oracle wasmFuel 0 lbls [] locs st hgLt hget]
       have hlt0 := (Array.getElem?_eq_some_iff.mp hget).1
       have ⟨hrel', hfr'⟩ := hrel.setGVar hp.toModuleWfFor hg hlt0 v
@@ -1827,12 +1902,14 @@ private theorem evalInstrs_compileStmt_go {tab : L.Tab} {Lyt : WasmLayout} {fnTr
         rw [hev]
       · rw [Array.getElem?_set_ne hlt0 (by simp [WasmLayout.gVar, WasmLayout.gFuel]; omega)]
         exact hfuel
-  | wasmFuel, ihFuel, .seq s t, nloc, brkDepth, lbls, m, loc, locs, st, F, hwf, hlbl, hrel, hloc, hfuel => by
+  | wasmFuel, ihFuel, .seq s t, nloc, brkDepth, lbls, m, loc, locs, st, F, hwf, hlbl, hrel, hloc, hfuel, hdir => by
     simp only [stmtWf, Bool.and_eq_true] at hwf
     obtain ⟨hws, hwt⟩ := hwf
+    simp only [stmtOnlyDirect, Bool.and_eq_true] at hdir
+    obtain ⟨hds, hdt⟩ := hdir
     simp only [compileStmt]; rw [evalInstrs_append]
     have hs := evalInstrs_compileStmt_go hp oracle wasmFuel ihFuel s nloc brkDepth lbls m loc locs st F
-      hws hlbl hrel hloc hfuel
+      hws hlbl hrel hloc hfuel hds
     cases hrs : evalInstrs mod oracle wasmFuel 0 lbls (compileStmt tab Lyt fnTree nloc brkDepth s) [] locs st with
     | exhausted => trivial
     | trap => trivial
@@ -1866,7 +1943,7 @@ private theorem evalInstrs_compileStmt_go {tab : L.Tab} {Lyt : WasmLayout} {fnTr
       obtain ⟨rfl, m1, loc1, F1, hF1, hLs, hrel1, hfr1, hloc1, hfuel1⟩ := hs
       dsimp only []
       have ht := evalInstrs_compileStmt_go hp oracle wasmFuel ihFuel t nloc brkDepth lbls m1 loc1 locs1 st1 F1
-        hwt hlbl hrel1 hloc1 hfuel1
+        hwt hlbl hrel1 hloc1 hfuel1 hdt
       cases hrt : evalInstrs mod oracle wasmFuel 0 lbls (compileStmt tab Lyt fnTree nloc brkDepth t) [] locs1 st1 with
       | exhausted => trivial
       | trap => trivial
@@ -1899,9 +1976,11 @@ private theorem evalInstrs_compileStmt_go {tab : L.Tab} {Lyt : WasmLayout} {fnTr
           have hLt' := L.exec_mono (show F1.toNat + 1 ≤ F.toNat + 1 by omega) t ⟨m1, loc1⟩ _ hLt (by simp)
           simp only [L.exec, L.step, StateT.run, bind, StateT.bind, Except.bind] at hLs hLt' ⊢
           rw [hLs]; exact hLt'
-  | wasmFuel, ihFuel, .ite c s t, nloc, brkDepth, lbls, m, loc, locs, st, F, hwf, hlbl, hrel, hloc, hfuel => by
+  | wasmFuel, ihFuel, .ite c s t, nloc, brkDepth, lbls, m, loc, locs, st, F, hwf, hlbl, hrel, hloc, hfuel, hdir => by
     simp only [stmtWf, Bool.and_eq_true] at hwf
     obtain ⟨⟨hwc, hws⟩, hwt⟩ := hwf
+    simp only [stmtOnlyDirect, Bool.and_eq_true] at hdir
+    obtain ⟨hds, hdt⟩ := hdir
     simp only [compileStmt]; rw [evalInstrs_append]
     rcases evalInstrs_compileCond hp.toModuleWfFor hrel hloc oracle wasmFuel 0 lbls c hwc [] with
       he | ht | ⟨b, hxc, hec⟩
@@ -1919,7 +1998,7 @@ private theorem evalInstrs_compileStmt_go {tab : L.Tab} {Lyt : WasmLayout} {fnTr
       | true =>
         rw [boolToI32_true, evalInstr_if_empty_true]
         have hs := evalInstrs_compileStmt_go hp oracle wasmFuel ihFuel s nloc (brkDepth.map (· + 1))
-          (0 :: lbls) m loc locs st F hws hlbl' hrel hloc hfuel
+          (0 :: lbls) m loc locs st F hws hlbl' hrel hloc hfuel hds
         cases hrs : evalInstrs mod oracle wasmFuel 0 (0 :: lbls)
             (compileStmt tab Lyt fnTree nloc (brkDepth.map (· + 1)) s) [] locs st with
         | exhausted => trivial
@@ -1956,7 +2035,7 @@ private theorem evalInstrs_compileStmt_go {tab : L.Tab} {Lyt : WasmLayout} {fnTr
       | false =>
         rw [boolToI32_false, evalInstr_if_empty_false]
         have ht := evalInstrs_compileStmt_go hp oracle wasmFuel ihFuel t nloc (brkDepth.map (· + 1))
-          (0 :: lbls) m loc locs st F hwt hlbl' hrel hloc hfuel
+          (0 :: lbls) m loc locs st F hwt hlbl' hrel hloc hfuel hdt
         cases hrt : evalInstrs mod oracle wasmFuel 0 (0 :: lbls)
             (compileStmt tab Lyt fnTree nloc (brkDepth.map (· + 1)) t) [] locs st with
         | exhausted => trivial
@@ -1990,9 +2069,10 @@ private theorem evalInstrs_compileStmt_go {tab : L.Tab} {Lyt : WasmLayout} {fnTr
               by cases brkDepth <;> exact hsig, hrel1, hfr1, hfuel1, hres1⟩)⟩
             simp only [L.exec, L.step, StateT.run, bind, StateT.bind, Except.bind] at hec hLt ⊢
             rw [hec]; exact hLt
-  | wasmFuel, ihFuel, .while c s, nloc, brkDepth, lbls, m, loc, locs, st, F, hwf, hlbl, hrel, hloc, hfuel => by
+  | wasmFuel, ihFuel, .while c s, nloc, brkDepth, lbls, m, loc, locs, st, F, hwf, hlbl, hrel, hloc, hfuel, hdir => by
     simp only [stmtWf, Bool.and_eq_true] at hwf
     obtain ⟨hwc, hws⟩ := hwf
+    simp only [stmtOnlyDirect] at hdir
     simp only [compileStmt]
     rw [evalInstrs_singleton, evalInstr_block_empty, evalInstrs_singleton, evalInstr_loop_empty]
     rw [evalInstrs_append, evalInstrs_append, evalInstrs_append]
@@ -2018,7 +2098,7 @@ private theorem evalInstrs_compileStmt_go {tab : L.Tab} {Lyt : WasmLayout} {fnTr
         have hlblW : ∀ d, some 1 = some d → (0 :: 0 :: lbls)[d]? = some 0 := by
           intro d hd; cases hd; rfl
         have hs := evalInstrs_compileStmt_go hp oracle wasmFuel ihFuel s nloc (some 1)
-          (0 :: 0 :: lbls) m loc locs st F hws hlblW hrel hloc hfuel
+          (0 :: 0 :: lbls) m loc locs st F hws hlblW hrel hloc hfuel hdir
         cases hrs : evalInstrs mod oracle wasmFuel 0 (0 :: 0 :: lbls)
             (compileStmt tab Lyt fnTree nloc (some 1) s) [] locs st with
         | exhausted => trivial
@@ -2049,7 +2129,7 @@ private theorem evalInstrs_compileStmt_go {tab : L.Tab} {Lyt : WasmLayout} {fnTr
           by_cases hF1z : F1 = 0
           · subst hF1z
             have hgStatLt : Lyt.gStatus < Lyt.totalGlobals := by
-              simp only [WasmLayout.gStatus, WasmLayout.totalGlobals, WasmLayout.gBufPhase, WasmLayout.gSolLen]; omega
+              simp only [WasmLayout.gStatus, WasmLayout.totalGlobals, WasmLayout.gSolLen]; omega
             have hstatLt := (Array.getElem?_eq_some_iff.mp hrel1.statusVal).1
             let st2 : Store := { st1 with globals := st1.globals.set Lyt.gStatus (.i32 1) hstatLt }
             have htail : evalInstrs mod oracle wasmFuel 0 (0 :: 0 :: lbls)
@@ -2075,7 +2155,7 @@ private theorem evalInstrs_compileStmt_go {tab : L.Tab} {Lyt : WasmLayout} {fnTr
               · exact absurd (UInt64.toNat_inj.mp (by simpa using h)) hF1z
               · omega
             have hgFuelLt : Lyt.gFuel < Lyt.totalGlobals := by
-              simp only [WasmLayout.gFuel, WasmLayout.totalGlobals, WasmLayout.gBufPhase, WasmLayout.gSolLen]; omega
+              simp only [WasmLayout.gFuel, WasmLayout.totalGlobals, WasmLayout.gSolLen]; omega
             have hfuelLt := (Array.getElem?_eq_some_iff.mp hfuel1).1
             let F1' : L.Word := F1 - 1
             let st2 : Store := { st1 with globals := st1.globals.set Lyt.gFuel (.i64 F1') hfuelLt }
@@ -2105,6 +2185,7 @@ private theorem evalInstrs_compileStmt_go {tab : L.Tab} {Lyt : WasmLayout} {fnTr
               rw [block_loop_reenter]
               have hnext := ihFuel wf' (Nat.lt_succ_self wf') (.while c s) nloc brkDepth lbls
                 m1 loc1 locs1 st2 F1' (by simp [stmtWf, hwc, hws]) hlbl hrel2 hloc1 hfuel2
+                (by simp [stmtOnlyDirect, hdir])
               change StmtPost tab Lyt p frozenRO brkDepth (.while c s) nloc m loc st F
                 (evalInstrs mod oracle wf' 0 lbls
                   (compileStmt tab Lyt fnTree nloc brkDepth (.while c s)) [] locs1 st2)
@@ -2142,7 +2223,7 @@ private theorem evalInstrs_compileStmt_go {tab : L.Tab} {Lyt : WasmLayout} {fnTr
                   have hLw' := L.exec_mono (show F1'.toNat + 1 ≤ F.toNat by omega) (.while c s) ⟨m1, loc1⟩ _ hLw (by simp)
                   simp only [L.exec, L.step, StateT.run, bind, StateT.bind, Except.bind] at hec hLs hLw' ⊢
                   rw [hec]; simp only [↓reduceIte, StateT.bind]; rw [hLs]; exact hLw'
-  | wasmFuel, _, .brk, _, brkDepth, lbls, m, loc, locs, st, F, _, hlbl, hrel, hloc, hfuel => by
+  | wasmFuel, _, .brk, _, brkDepth, lbls, m, loc, locs, st, F, _, hlbl, hrel, hloc, hfuel, _ => by
     cases brkDepth with
     | some d =>
       simp only [compileStmt, evalInstrs, stepInstrs, stepInstr, hlbl d rfl, popN, List.length_nil,
@@ -2158,7 +2239,7 @@ private theorem evalInstrs_compileStmt_go {tab : L.Tab} {Lyt : WasmLayout} {fnTr
       refine ⟨rfl, Or.inr (Or.inr ⟨hrel1.statusVal, .brk, m, loc, F, Nat.le_refl _, rfl, by simp,
         hrel1, hfr1, hfuel1, fun i hi => ?_⟩)⟩
       simpa [L.Sig.retVal, L.Sig.retOr, List.getD] using hres0 i (Nat.zero_le _) hi
-  | wasmFuel, _, .ret es, nloc, brkDepth, lbls, m, loc, locs, st, F, hwf, _, hrel, hloc, hfuel => by
+  | wasmFuel, _, .ret es, nloc, brkDepth, lbls, m, loc, locs, st, F, hwf, _, hrel, hloc, hfuel, _ => by
     simp only [stmtWf, Bool.and_eq_true, decide_eq_true_eq] at hwf
     obtain ⟨hlen, hwes⟩ := hwf
     have hlen' : es.length ≤ Lyt.nres := by rw [hp.toModuleWfFor.nresEq]; exact hlen
@@ -2188,7 +2269,7 @@ private theorem evalInstrs_compileStmt_go {tab : L.Tab} {Lyt : WasmLayout} {fnTr
         by_cases hil : i < vs.length
         · rw [hkeep2 i hil, hres1 i hil, list_getD_eq_getElem vs i 0 hil]
         · rw [hzero2 i (by omega) hi, list_getD_of_ge vs i 0 (by omega)]
-  | wasmFuel, _, .abort e, nloc, _, lbls, m, loc, locs, st, F, hwf, _, hrel, hloc, _ => by
+  | wasmFuel, _, .abort e, nloc, _, lbls, m, loc, locs, st, F, hwf, _, hrel, hloc, _, _ => by
     simp only [stmtWf] at hwf
     simp only [compileStmt]; rw [evalInstrs_append]
     rcases evalInstrs_compileExpr hp.toModuleWfFor hrel hloc oracle wasmFuel 0 lbls e hwf [] with
@@ -2198,9 +2279,9 @@ private theorem evalInstrs_compileStmt_go {tab : L.Tab} {Lyt : WasmLayout} {fnTr
     · rw [hxk]; dsimp only []
       obtain ⟨e0, he0⟩ := hrel.errcodeTy
       have hgErrLt : Lyt.gErrcode < Lyt.totalGlobals := by
-        simp only [WasmLayout.gErrcode, WasmLayout.totalGlobals, WasmLayout.gBufPhase, WasmLayout.gSolLen]; omega
+        simp only [WasmLayout.gErrcode, WasmLayout.totalGlobals, WasmLayout.gSolLen]; omega
       have hgStatLt : Lyt.gStatus < Lyt.totalGlobals := by
-        simp only [WasmLayout.gStatus, WasmLayout.totalGlobals, WasmLayout.gBufPhase, WasmLayout.gSolLen]; omega
+        simp only [WasmLayout.gStatus, WasmLayout.totalGlobals, WasmLayout.gSolLen]; omega
       have herrLt := (Array.getElem?_eq_some_iff.mp he0).1
       let st1 : Store := { st with globals := st.globals.set Lyt.gErrcode (.i64 k) herrLt }
       have ⟨hrel1, hfr1⟩ := hrel.setErrcode herrLt k
@@ -2224,12 +2305,15 @@ private theorem evalInstrs_compileStmt_go {tab : L.Tab} {Lyt : WasmLayout} {fnTr
       · simp only [L.exec, L.step, StateT.run, bind, StateT.bind, Except.bind, throw, throwThe,
           MonadExceptOf.throw] at hek ⊢
         rw [hek]; rfl
-  | wasmFuel, ihFuel, .call xs f args, nloc, brkDepth, lbls, m, loc, locs, st, F, hwf, _, hrel, hloc, hfuel => by
+  | wasmFuel, ihFuel, .call xs f args, nloc, brkDepth, lbls, m, loc, locs, st, F, hwf, _, hrel, hloc, hfuel, hdir => by
     simp only [stmtWf, Bool.and_eq_true, decide_eq_true_eq] at hwf
     obtain ⟨⟨⟨hxsLen, hxsLoc⟩, hargsWf⟩, hfindMatch⟩ := hwf
     cases hfind : fnTree.find (L.nameCode f) with
     | none => rw [hfind] at hfindMatch; simp at hfindMatch
     | some idx =>
+      have hdirIdx : 0 < hp.directRank.getD idx 0 := by
+        simp only [stmtOnlyDirect, hfind, decide_eq_true_eq] at hdir
+        exact hdir
       rw [hfind, beq_iff_eq] at hfindMatch
       obtain ⟨fd, hgetP, hlookP, hmemP⟩ := fnTree_find_spec hp.treeEq hfind
       have hnp : fd.nparams = args.length := by
@@ -2249,7 +2333,7 @@ private theorem evalInstrs_compileStmt_go {tab : L.Tab} {Lyt : WasmLayout} {fnTr
         by_cases hFz : F = 0
         · subst hFz
           have hgStatLt : Lyt.gStatus < Lyt.totalGlobals := by
-            simp only [WasmLayout.gStatus, WasmLayout.totalGlobals, WasmLayout.gBufPhase, WasmLayout.gSolLen]; omega
+            simp only [WasmLayout.gStatus, WasmLayout.totalGlobals, WasmLayout.gSolLen]; omega
           have hstatLt := (Array.getElem?_eq_some_iff.mp hrel.statusVal).1
           let st1 : Store := { st with globals := st.globals.set Lyt.gStatus (.i32 1) hstatLt }
           have hpre : evalInstrs mod oracle wasmFuel 0 lbls
@@ -2276,7 +2360,7 @@ private theorem evalInstrs_compileStmt_go {tab : L.Tab} {Lyt : WasmLayout} {fnTr
             · exact absurd (UInt64.toNat_inj.mp (by simpa using h)) hFz
             · omega
           have hgFuelLt : Lyt.gFuel < Lyt.totalGlobals := by
-            simp only [WasmLayout.gFuel, WasmLayout.totalGlobals, WasmLayout.gBufPhase, WasmLayout.gSolLen]; omega
+            simp only [WasmLayout.gFuel, WasmLayout.totalGlobals, WasmLayout.gSolLen]; omega
           have hfuelLt := (Array.getElem?_eq_some_iff.mp hfuel).1
           let F' : L.Word := F - 1
           let st1 : Store := { st with globals := st.globals.set Lyt.gFuel (.i64 F') hfuelLt }
@@ -2319,7 +2403,7 @@ private theorem evalInstrs_compileStmt_go {tab : L.Tab} {Lyt : WasmLayout} {fnTr
               | .ok resVals st' => .normal resVals.reverse locs st'
               | .trap => .trap
               | .exhausted => .exhausted := by
-            simp only [evalInstr, stepInstr, mod_fnOfL hp hgetP, hp.toModuleWfFor.typesEq,
+            simp only [evalInstr, stepInstr, mod_fnOfL_direct hp hgetP hdirIdx, hp.toModuleWfFor.typesEq,
               compileFn, typeSection_tyVoid Lyt hmaxp, List.length_replicate, hpop,
               List.reverse_reverse, hmatchTy, ↓reduceIte, List.append_nil]; rfl
           rw [evalInstrs_cons, hcallEq]
@@ -2344,7 +2428,7 @@ private theorem evalInstrs_compileStmt_go {tab : L.Tab} {Lyt : WasmLayout} {fnTr
                 | Outcome.trap => CallResult.trap
                 | Outcome.exhausted => CallResult.exhausted := by
               have hcty : (compileFn tab Lyt fnTree fd).typeIdx = Lyt.tyVoid fd.nparams := rfl
-              simp only [evalCall, mod_fnOfL hp hgetP, hp.toModuleWfFor.typesEq,
+              simp only [evalCall, mod_fnOfL_direct hp hgetP hdirIdx, hp.toModuleWfFor.typesEq,
                 hcty, typeSection_tyVoid Lyt hmaxp, hmatchTy, ↓reduceIte, List.length_nil]
               change _ = match stepInstrs mod oracle (evalLoop mod oracle wf') (evalCall mod oracle wf')
                   0 [0] (compileFn tab Lyt fnTree fd).body [] calleeLocs st1 with
@@ -2367,6 +2451,7 @@ private theorem evalInstrs_compileStmt_go {tab : L.Tab} {Lyt : WasmLayout} {fnTr
             rw [hcallUnf, evalInstrs_append]
             have hbody := ihFuel wf' (Nat.lt_succ_self wf') fd.body fd.nlocals none [0]
               m (L.Locals.init vs) calleeLocs st1 F' hbodyWf (fun _ h => nomatch h) hrel1 hcalleeLoc hfuel1
+              (directRank_body_direct hp hgetP hdirIdx)
             have hF'1 : F'.toNat + 1 = F.toNat := by omega
             cases hrb : evalInstrs mod oracle wf' 0 [0]
                 (compileStmt tab Lyt fnTree fd.nlocals none fd.body) [] calleeLocs st1 with
@@ -2443,12 +2528,12 @@ private theorem evalInstrs_compileStmt_go {tab : L.Tab} {Lyt : WasmLayout} {fnTr
                 have hmem := setLocs_mem ⟨m2, loc⟩ xs sig.retVal
                 cases h : L.St.setLocs ⟨m2, loc⟩ xs sig.retVal with
                 | mk m' l' => rw [h] at hmem; dsimp only at hmem; subst hmem; rfl
-  | wasmFuel, _, .copy64 d di s si n, nloc, _, lbls, m, loc, locs, st, F, hwf, _, hrel, hloc, hfuel => by
+  | wasmFuel, _, .copy64 d di s si n, nloc, _, lbls, m, loc, locs, st, F, hwf, _, hrel, hloc, hfuel, _ => by
     simp only [stmtWf, Bool.and_eq_true] at hwf
     obtain ⟨⟨⟨⟨hwd, hwdi⟩, hws⟩, hwsi⟩, hwn⟩ := hwf
     let s0 := nloc; let s1 := nloc + 1; let s2 := nloc + 2
     let s3 := nloc + 3; let s4 := nloc + 4; let s5 := nloc + 5
-    have hsz := hloc.sizeEq
+    have hsz := hloc.sizeGe
     simp only [compileStmt]
     repeat' rw [evalInstrs_append]
     rcases evalInstrs_warrTier hp.toModuleWfFor hrel oracle wasmFuel 0 lbls nloc hloc d [] hwd with
@@ -2490,22 +2575,22 @@ private theorem evalInstrs_compileStmt_go {tab : L.Tab} {Lyt : WasmLayout} {fnTr
                 have hg4 : locs[s4]? = some (.i64 w4) := by rw [Array.getElem?_eq_getElem hs4Lt, hw4]
                 let l4 := locs.set s4 (.i64 vn) hs4Lt
                 have hl4 := hloc.setScratch (s := s4) (by dsimp only [s4]; omega) (by dsimp only [s4]; omega) vn
-                have hs3Lt : s3 < l4.size := by simp only [l4, Array.size_set, hsz, s3]; omega
+                have hs3Lt : s3 < l4.size := by simp only [l4, Array.size_set, s3]; omega
                 obtain ⟨w3, hw3⟩ := hl4.allI64 s3 hs3Lt
                 have hg3 : l4[s3]? = some (.i64 w3) := by rw [Array.getElem?_eq_getElem hs3Lt, hw3]
                 let l3 := l4.set s3 (.i64 vsi) hs3Lt
                 have hl3 := hl4.setScratch (s := s3) (by dsimp only [s3]; omega) (by dsimp only [s3]; omega) vsi
-                have hs2Lt : s2 < l3.size := by simp only [l3, l4, Array.size_set, hsz, s2]; omega
+                have hs2Lt : s2 < l3.size := by simp only [l3, l4, Array.size_set, s2]; omega
                 obtain ⟨w2, hw2⟩ := hl3.allI64 s2 hs2Lt
                 have hg2 : l3[s2]? = some (.i64 w2) := by rw [Array.getElem?_eq_getElem hs2Lt, hw2]
                 let l2 := l3.set s2 (.i64 stier) hs2Lt
                 have hl2 := hl3.setScratch (s := s2) (by dsimp only [s2]; omega) (by dsimp only [s2]; omega) stier
-                have hs1Lt : s1 < l2.size := by simp only [l2, l3, l4, Array.size_set, hsz, s1]; omega
+                have hs1Lt : s1 < l2.size := by simp only [l2, l3, l4, Array.size_set, s1]; omega
                 obtain ⟨w1, hw1⟩ := hl2.allI64 s1 hs1Lt
                 have hg1 : l2[s1]? = some (.i64 w1) := by rw [Array.getElem?_eq_getElem hs1Lt, hw1]
                 let l1 := l2.set s1 (.i64 vdi) hs1Lt
                 have hl1 := hl2.setScratch (s := s1) (by dsimp only [s1]; omega) (by dsimp only [s1]; omega) vdi
-                have hs0Lt : s0 < l1.size := by simp only [l1, l2, l3, l4, Array.size_set, hsz, s0]; omega
+                have hs0Lt : s0 < l1.size := by simp only [l1, l2, l3, l4, Array.size_set, s0]; omega
                 obtain ⟨w0, hw0⟩ := hl1.allI64 s0 hs0Lt
                 have hg0 : l1[s0]? = some (.i64 w0) := by rw [Array.getElem?_eq_getElem hs0Lt, hw0]
                 let l0 := l1.set s0 (.i64 dtier) hs0Lt
@@ -2539,7 +2624,7 @@ private theorem evalInstrs_compileStmt_go {tab : L.Tab} {Lyt : WasmLayout} {fnTr
                     .normal [.i64 (m.len64 da)] locs1 st := by
                   rw [hdl]; congr 3; cases d <;> rfl
                 rw [hdl']; dsimp only []
-                have hs5Lt1 : s5 < locs1.size := by have := hloc1.sizeEq; dsimp only [s5]; omega
+                have hs5Lt1 : s5 < locs1.size := by have := hloc1.sizeGe; dsimp only [s5]; omega
                 obtain ⟨w5, hw5⟩ := hloc1.allI64 s5 hs5Lt1
                 have hg5 : locs1[s5]? = some (.i64 w5) := by rw [Array.getElem?_eq_getElem hs5Lt1, hw5]
                 rw [evalInstrs_singleton, evalInstr_local_set_i64 _ _ _ _ _ _ locs1 st hg5]; dsimp only []
@@ -2625,11 +2710,11 @@ private theorem evalInstrs_compileStmt_go {tab : L.Tab} {Lyt : WasmLayout} {fnTr
                         rw [hedt]; dsimp only []; rw [hedi]; dsimp only []; rw [hest]; dsimp only []
                         rw [hesi]; dsimp only []; rw [hen]
                         cases d <;> cases s <;> (simp only [da, sa] at hdSlice hsSlice; simp only [hdSlice, hsSlice, and_self, ↓reduceIte]; rfl)
-  | wasmFuel, _, .copy8w d di s si n, nloc, _, lbls, m, loc, locs, st, F, hwf, _, hrel, hloc, hfuel => by
+  | wasmFuel, _, .copy8w d di s si n, nloc, _, lbls, m, loc, locs, st, F, hwf, _, hrel, hloc, hfuel, _ => by
     simp only [stmtWf, Bool.and_eq_true] at hwf
     obtain ⟨⟨⟨⟨hwd, hwdi⟩, hws⟩, hwsi⟩, hwn⟩ := hwf
     let s0 := nloc; let s1 := nloc + 1; let s2 := nloc + 2; let s3 := nloc + 3; let s4 := nloc + 4
-    have hsz := hloc.sizeEq
+    have hsz := hloc.sizeGe
     simp only [compileStmt]
     repeat' rw [evalInstrs_append]
     rcases evalInstrs_warrTier hp.toModuleWfFor hrel oracle wasmFuel 0 lbls nloc hloc d [] hwd with
@@ -2664,17 +2749,17 @@ private theorem evalInstrs_compileStmt_go {tab : L.Tab} {Lyt : WasmLayout} {fnTr
               have hg3 : locs[s3]? = some (.i64 w3) := by rw [Array.getElem?_eq_getElem hs3Lt, hw3]
               let l3 := locs.set s3 (.i64 vn) hs3Lt
               have hl3 := hloc.setScratch (s := s3) (by dsimp only [s3]; omega) (by dsimp only [s3]; omega) vn
-              have hs2Lt : s2 < l3.size := by simp only [l3, Array.size_set, hsz, s2]; omega
+              have hs2Lt : s2 < l3.size := by simp only [l3, Array.size_set, s2]; omega
               obtain ⟨w2, hw2⟩ := hl3.allI64 s2 hs2Lt
               have hg2 : l3[s2]? = some (.i64 w2) := by rw [Array.getElem?_eq_getElem hs2Lt, hw2]
               let l2 := l3.set s2 (.i64 vsi) hs2Lt
               have hl2 := hl3.setScratch (s := s2) (by dsimp only [s2]; omega) (by dsimp only [s2]; omega) vsi
-              have hs1Lt : s1 < l2.size := by simp only [l2, l3, Array.size_set, hsz, s1]; omega
+              have hs1Lt : s1 < l2.size := by simp only [l2, l3, Array.size_set, s1]; omega
               obtain ⟨w1, hw1⟩ := hl2.allI64 s1 hs1Lt
               have hg1 : l2[s1]? = some (.i64 w1) := by rw [Array.getElem?_eq_getElem hs1Lt, hw1]
               let l1 := l2.set s1 (.i64 vdi) hs1Lt
               have hl1 := hl2.setScratch (s := s1) (by dsimp only [s1]; omega) (by dsimp only [s1]; omega) vdi
-              have hs0Lt : s0 < l1.size := by simp only [l1, l2, l3, Array.size_set, hsz, s0]; omega
+              have hs0Lt : s0 < l1.size := by simp only [l1, l2, l3, Array.size_set, s0]; omega
               obtain ⟨w0, hw0⟩ := hl1.allI64 s0 hs0Lt
               have hg0 : l1[s0]? = some (.i64 w0) := by rw [Array.getElem?_eq_getElem hs0Lt, hw0]
               let l0 := l1.set s0 (.i64 dtier) hs0Lt
@@ -2701,7 +2786,7 @@ private theorem evalInstrs_compileStmt_go {tab : L.Tab} {Lyt : WasmLayout} {fnTr
                   .normal [.i64 (m.len64 da)] locs1 st := by
                 rw [hdl]; congr 3; cases d <;> rfl
               rw [hdl']; dsimp only []
-              have hs4Lt1 : s4 < locs1.size := by have := hloc1.sizeEq; dsimp only [s4]; omega
+              have hs4Lt1 : s4 < locs1.size := by have := hloc1.sizeGe; dsimp only [s4]; omega
               obtain ⟨w4, hw4⟩ := hloc1.allI64 s4 hs4Lt1
               have hg4 : locs1[s4]? = some (.i64 w4) := by rw [Array.getElem?_eq_getElem hs4Lt1, hw4]
               rw [evalInstrs_singleton, evalInstr_local_set_i64 _ _ _ _ _ _ locs1 st hg4]; dsimp only []
@@ -2779,11 +2864,11 @@ private theorem evalInstrs_compileStmt_go {tab : L.Tab} {Lyt : WasmLayout} {fnTr
                       StateT.get] at hedt hedi hesi hen ⊢
                     rw [hedt]; dsimp only []; rw [hedi]; dsimp only []; rw [hesi]; dsimp only []; rw [hen]
                     cases d <;> (simp only [da] at hdSlice; simp only [hdSlice, hsSlice, and_self, ↓reduceIte]; rfl)
-  | wasmFuel, _, .scan8 x s i e c, nloc, _, lbls, m, loc, locs, st, F, hwf, _, hrel, hloc, hfuel => by
+  | wasmFuel, _, .scan8 x s i e c, nloc, _, lbls, m, loc, locs, st, F, hwf, _, hrel, hloc, hfuel, _ => by
     simp only [stmtWf, Bool.and_eq_true, decide_eq_true_eq] at hwf
     obtain ⟨⟨⟨⟨⟨hx, hws⟩, hwi⟩, hwe⟩, hcLen⟩, hcRom⟩ := hwf
     let s0 := nloc; let s1 := nloc + 1; let s2 := nloc + 2
-    have hsz := hloc.sizeEq
+    have hsz := hloc.sizeGe
     simp only [compileStmt]
     repeat' rw [evalInstrs_append]
     rcases evalInstrs_compileExpr hp.toModuleWfFor hrel hloc oracle wasmFuel 0 lbls i hwi [] with
@@ -2801,7 +2886,7 @@ private theorem evalInstrs_compileStmt_go {tab : L.Tab} {Lyt : WasmLayout} {fnTr
         have hg1 : locs[s1]? = some (.i64 w1) := by rw [Array.getElem?_eq_getElem hs1Lt, hw1]
         let l1 := locs.set s1 (.i64 ve) hs1Lt
         have hl1 := hloc.setScratch (s := s1) (by dsimp only [s1]; omega) (by dsimp only [s1]; omega) ve
-        have hs0Lt : s0 < l1.size := by simp only [l1, Array.size_set, hsz, s0]; omega
+        have hs0Lt : s0 < l1.size := by simp only [l1, Array.size_set, s0]; omega
         obtain ⟨w0, hw0⟩ := hl1.allI64 s0 hs0Lt
         have hg0 : l1[s0]? = some (.i64 w0) := by rw [Array.getElem?_eq_getElem hs0Lt, hw0]
         let l0 := l1.set s0 (.i64 vi) hs0Lt
@@ -2812,7 +2897,7 @@ private theorem evalInstrs_compileStmt_go {tab : L.Tab} {Lyt : WasmLayout} {fnTr
           rw [evalInstrs_singleton, evalInstr_local_set_i64 _ _ _ _ _ _ l1 st hg0]
         rw [hset2]; dsimp only []
         rw [evalInstrs_emitBSrcLen hrel oracle wasmFuel 0 lbls s hws [] l0]; dsimp only []
-        have hs2Lt : s2 < l0.size := by simp only [l0, l1, Array.size_set, hsz, s2]; omega
+        have hs2Lt : s2 < l0.size := by simp only [l0, l1, Array.size_set, s2]; omega
         obtain ⟨w2, hw2⟩ := hl0.allI64 s2 hs2Lt
         have hg2 : l0[s2]? = some (.i64 w2) := by rw [Array.getElem?_eq_getElem hs2Lt, hw2]
         let l2 := l0.set s2 (.i64 (UInt64.ofNat (m.src8 s).size)) hs2Lt
@@ -2895,17 +2980,19 @@ theorem evalInstrs_compileStmt {tab : L.Tab} {Lyt : WasmLayout} {fnTree : L.NTre
       MemRel tab Lyt frozenRO m st →
       LocRel nloc loc locs →
       st.globals[Lyt.gFuel]? = some (.i64 F) →
+      stmtOnlyDirect fnTree hp.directRank s = true →
       StmtPost tab Lyt p frozenRO brkDepth s nloc m loc st F
         (evalInstrs mod oracle wasmFuel 0 lbls (compileStmt tab Lyt fnTree nloc brkDepth s) [] locs st) := by
   induction wasmFuel using Nat.strongRecOn with
   | ind wf ih => exact evalInstrs_compileStmt_go hp oracle wf ih
 
-/-- Function-level simulation theorem relating `evalCall` of a compiled L function to `L.run`. -/
+/-- Function-level simulation theorem relating `evalCall` of a direct compiled L function to `L.run`. -/
 theorem evalCall_compileFn {tab : L.Tab} {Lyt : WasmLayout} {fnTree : L.NTree}
     {p : L.Prog} {mod : Module} {frozenRO : Bool}
     (hp : ProgModWf tab Lyt fnTree p mod) (oracle : GrowOracle) (wasmFuel : Nat)
     {idx : Nat} {f : L.FnName} {fd : L.FunDecl}
     (hget : p[idx]? = some (f, fd)) (hlook : p.lookup f = some fd)
+    (hdir : 0 < hp.directRank.getD idx 0)
     (vs : List L.Word) (hvsLen : vs.length = fd.nparams)
     {m : L.Mem} {st : Store} {F : L.Word}
     (hrel : MemRel tab Lyt frozenRO m st)
@@ -2957,7 +3044,7 @@ theorem evalCall_compileFn {tab : L.Tab} {Lyt : WasmLayout} {fnTree : L.NTree}
         | Outcome.trap => CallResult.trap
         | Outcome.exhausted => CallResult.exhausted := by
       have hcty : (compileFn tab Lyt fnTree fd).typeIdx = Lyt.tyVoid fd.nparams := rfl
-      simp only [evalCall, mod_fnOfL hp hget, hp.toModuleWfFor.typesEq,
+      simp only [evalCall, mod_fnOfL_direct hp hget hdir, hp.toModuleWfFor.typesEq,
         hcty, typeSection_tyVoid Lyt hmaxp, hmatchTy, ↓reduceIte, List.length_nil]
       change _ = match stepInstrs mod oracle (evalLoop mod oracle wf') (evalCall mod oracle wf')
           0 [0] (compileFn tab Lyt fnTree fd).body [] calleeLocs st with
@@ -2980,6 +3067,7 @@ theorem evalCall_compileFn {tab : L.Tab} {Lyt : WasmLayout} {fnTree : L.NTree}
     rw [hcallUnf, evalInstrs_append]
     have hbody := evalInstrs_compileStmt hp oracle wf' fd.body fd.nlocals none [0]
       m (L.Locals.init vs) calleeLocs st F hbodyWf (fun _ h => nomatch h) hrel hcalleeLoc hfuel
+      (directRank_body_direct hp hget hdir)
     cases hrb : evalInstrs mod oracle wf' 0 [0]
         (compileStmt tab Lyt fnTree fd.nlocals none fd.body) [] calleeLocs st with
     | exhausted => exact Or.inl rfl

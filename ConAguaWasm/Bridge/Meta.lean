@@ -83,7 +83,8 @@ def natArrayToExpr (a : Array Nat) : Lean.Expr :=
 def layoutToExpr (lyt : WasmLayout) : Lean.Expr :=
   mkAppN (mkConst ``WasmLayout.mk)
     #[mkNatLit lyt.nb, mkNatLit lyt.nw, mkNatLit lyt.nres, mkNatLit lyt.ng,
-      mkNatLit lyt.romLen, mkNatLit lyt.nFns, mkNatLit lyt.maxParams, natListToExpr lyt.frozenW]
+      mkNatLit lyt.romLen, mkNatLit lyt.nFns, mkNatLit lyt.maxParams,
+      mkNatLit lyt.maxLocals, natListToExpr lyt.frozenW]
 
 partial def listElems (e : Lean.Expr) (acc : Array Lean.Expr := #[]) : MetaM (Array Lean.Expr) := do
   let e ← whnfD e
@@ -116,7 +117,7 @@ unsafe def evalNatListU (e : Lean.Expr) : MetaM (List Nat) :=
   evalExpr (List Nat) (mkApp (mkConst ``List [0]) (mkConst ``Nat)) e
 @[implemented_by evalNatListU] opaque evalNatList (e : Lean.Expr) : MetaM (List Nat)
 
-/-! ## `fn_idx_tree`, `param_arity_lit`, `layout_lit` -/
+/-! ## `fn_idx_tree`, `param_arity_lit`, `nlocals_lit`, `direct_rank_lit`, `layout_lit` -/
 
 syntax (name := fnIdxTreeCmd) "fn_idx_tree " ident " : " term:max : command
 
@@ -151,6 +152,38 @@ syntax (name := paramArityLitCmd) "param_arity_lit " ident " : " term:max : comm
     addSafeDef name arrTy (natArrayToExpr arr) true
     addThm (name.appendAfter "_eq") (mkApp3 (mkConst ``Eq [1]) arrTy lhs (mkConst name))
       (mkApp2 (mkConst ``Eq.refl [1]) arrTy (mkConst name))
+
+syntax (name := nlocalsLitCmd) "nlocals_lit " ident " : " term:max : command
+
+@[command_elab nlocalsLitCmd] def elabNLocalsLit : CommandElab := fun stx => do
+  let `(nlocals_lit $n:ident : $progS) := stx | throwUnsupportedSyntax
+  let name := (← getCurrNamespace) ++ n.getId
+  liftTermElabM <| withTheReader Core.Context (fun c => { c with maxRecDepth := max c.maxRecDepth 200000, maxHeartbeats := 0 }) do
+    let pE ← Term.elabTermEnsuringType progS (mkConst ``L.Prog)
+    Term.synthesizeSyntheticMVarsNoPostponing
+    let pE ← instantiateMVars pE
+    let lhs := mkApp (mkConst ``progNLocals) pE
+    let arr ← evalNatArray lhs
+    let arrTy := mkApp (mkConst ``Array [0]) (mkConst ``Nat)
+    addSafeDef name arrTy (natArrayToExpr arr) true
+    addThm (name.appendAfter "_eq") (mkApp3 (mkConst ``Eq [1]) arrTy lhs (mkConst name))
+      (mkApp2 (mkConst ``Eq.refl [1]) arrTy (mkConst name))
+
+syntax (name := directRankLitCmd) "direct_rank_lit " ident " : " term:max term:max : command
+
+@[command_elab directRankLitCmd] def elabDirectRankLit : CommandElab := fun stx => do
+  let `(direct_rank_lit $n:ident : $progS $treeS) := stx | throwUnsupportedSyntax
+  let name := (← getCurrNamespace) ++ n.getId
+  liftTermElabM <| withTheReader Core.Context (fun c => { c with maxRecDepth := max c.maxRecDepth 200000, maxHeartbeats := 0 }) do
+    let pE ← Term.elabTermEnsuringType progS (mkConst ``L.Prog)
+    let treeE ← Term.elabTermEnsuringType treeS (mkConst ``L.NTree)
+    Term.synthesizeSyntheticMVarsNoPostponing
+    let pE ← instantiateMVars pE
+    let treeE ← instantiateMVars treeE
+    let lhs := mkApp3 (mkConst ``computeDirectRank) pE treeE (mkConst ``maxDirectRank)
+    let arr ← evalNatArray lhs
+    let arrTy := mkApp (mkConst ``Array [0]) (mkConst ``Nat)
+    addSafeDef name arrTy (natArrayToExpr arr) true
 
 syntax (name := layoutLitCmd) "layout_lit " ident " : " term:max term:max term:max : command
 
@@ -345,6 +378,61 @@ syntax (name := wasmWfAssembleCmd)
     let fullTy ← withLocalDeclD `x elemTy fun x => do
       mkForallFVars #[x] (← mkArrow (← mkAppM ``Membership.mem #[pE, x]) (Pfn.beta #[x]))
     addThm (name.appendAfter "_all") fullTy fullPf
+
+/-! ## Chunked kernel-checked `directRankWf` verification (`direct_rank_wf_check`) -/
+
+syntax (name := directRankWfCheckCmd)
+  "direct_rank_wf_check " ident " : " term:max term:max term:max term:max : command
+
+@[command_elab directRankWfCheckCmd] def elabDirectRankWfCheck : CommandElab := fun stx => do
+  let `(direct_rank_wf_check $n:ident : $progS $treeS $rankS $maxRS) := stx | throwUnsupportedSyntax
+  let name := (← getCurrNamespace) ++ n.getId
+  liftTermElabM <| withTheReader Core.Context (fun c => { c with maxRecDepth := max c.maxRecDepth 200000, maxHeartbeats := 0 }) do
+    let pE ← Term.elabTermEnsuringType progS (mkConst ``L.Prog)
+    let treeE ← Term.elabTermEnsuringType treeS (mkConst ``L.NTree)
+    let rankE ← Term.elabTermEnsuringType rankS (mkApp (mkConst ``Array [0]) (mkConst ``Nat))
+    let maxRE ← Term.elabTermEnsuringType maxRS (mkConst ``Nat)
+    Term.synthesizeSyntheticMVarsNoPostponing
+    let pE ← instantiateMVars pE
+    let treeE ← instantiateMVars treeE
+    let rankE ← instantiateMVars rankE
+    let maxRE ← instantiateMVars maxRE
+    let elems ← listElems pE
+    let elemTy := mkApp2 (mkConst ``Prod [0, 0]) (mkConst ``String) (mkConst ``L.FunDecl)
+    let progTy := mkApp (mkConst ``List [0]) elemTy
+    let pairTy := mkApp2 (mkConst ``Prod [0, 0]) elemTy (mkConst ``Nat)
+    let natTy := mkConst ``Nat
+    let boolTy := mkConst ``Bool
+    let bTrue := mkConst ``Bool.true
+    let pred ← withLocalDeclD `x pairTy fun x => do
+      let x1 := mkApp3 (mkConst ``Prod.fst [0, 0]) elemTy natTy x
+      let fd := mkApp3 (mkConst ``Prod.snd [0, 0]) (mkConst ``String) (mkConst ``L.FunDecl) x1
+      let idx := mkApp3 (mkConst ``Prod.snd [0, 0]) elemTy natTy x
+      mkLambdaFVars #[x] (mkAppN (mkConst ``fnDirectRankWf) #[treeE, rankE, maxRE, idx, fd])
+    let chunkSize := 64
+    let mut chunks : Array (Nat × Nat × Lean.Expr × Name) := #[]
+    let mut cStart := 0
+    while cStart < elems.size do
+      let cEnd := min (cStart + chunkSize) elems.size
+      let cList ← mkListLit elemTy (elems.extract cStart cEnd).toList
+      let zipped := mkApp3 (mkConst ``List.zipIdx [0]) elemTy cList (mkNatLit cStart)
+      let cLhs := mkApp3 (mkConst ``List.all [0]) pairTy zipped pred
+      let cThmN := name ++ Name.mkSimple s!"c{cStart}"
+      addThm cThmN (mkApp3 (mkConst ``Eq [1]) boolTy cLhs bTrue) (mkApp2 (mkConst ``Eq.refl [1]) boolTy bTrue)
+      chunks := chunks.push (cStart, cEnd, cList, cThmN)
+      cStart := cEnd
+    let mut pf := mkApp3 (mkConst ``all_zipIdx_nil) elemTy pred (mkNatLit elems.size)
+    let mut restList := mkApp (mkConst ``List.nil [0]) elemTy
+    for k in (List.range chunks.size).reverse do
+      let (lo, hi, cList, cThmN) := chunks[k]!
+      let hlenPf := mkApp2 (mkConst ``Eq.refl [1]) natTy (mkNatLit hi)
+      pf := mkAppN (mkConst ``all_zipIdx_append_of)
+        #[elemTy, pred, mkNatLit lo, mkNatLit hi, cList, restList, hlenPf, mkConst cThmN, pf]
+      restList := mkApp6 (mkConst ``HAppend.hAppend [0, 0, 0]) progTy progTy progTy
+        (mkApp2 (mkConst ``instHAppendOfAppend [0]) progTy (mkApp (mkConst ``List.instAppend [0]) elemTy))
+        cList restList
+    let fullLhs := mkApp4 (mkConst ``directRankWf) pE treeE rankE maxRE
+    addThm name (mkApp3 (mkConst ``Eq [1]) boolTy fullLhs bTrue) pf
 
 /-! ## Committed `checker.wasm` binary embedding (`include_wasm_file`) -/
 
@@ -571,10 +659,10 @@ def declEqBatch (batchName : Name) (ty : Lean.Expr) (eqs : Array (Name × Lean.E
     if j < k then h := mkApp3 (mkConst ``And.right) tys[j]! (tail (j + 1)) h
 
 syntax (name := wasmCodePartCmd)
-  "wasm_code_part " ident num " : " term:max term:max term:max term:max num num num : command
+  "wasm_code_part " ident num " : " term:max term:max term:max term:max term:max term:max num num num : command
 
 @[command_elab wasmCodePartCmd] def elabWasmCodePart : CommandElab := fun stx => do
-  let `(wasm_code_part $n:ident $partIdxS : $tabS $lytS $treeS $progS $loS $hiS $batchS) := stx
+  let `(wasm_code_part $n:ident $partIdxS : $tabS $lytS $treeS $nlocsS $rankS $progS $loS $hiS $batchS) := stx
     | throwUnsupportedSyntax
   let name := (← getCurrNamespace) ++ n.getId
   let partIdx := partIdxS.getNat
@@ -585,75 +673,100 @@ syntax (name := wasmCodePartCmd)
     let tabE ← Term.elabTermEnsuringType tabS (mkConst ``L.Tab)
     let lytE ← Term.elabTermEnsuringType lytS (mkConst ``WasmLayout)
     let treeE ← Term.elabTermEnsuringType treeS (mkConst ``L.NTree)
+    let nlocsE ← Term.elabTermEnsuringType nlocsS (mkApp (mkConst ``Array [0]) (mkConst ``Nat))
+    let rankE ← Term.elabTermEnsuringType rankS (mkApp (mkConst ``Array [0]) (mkConst ``Nat))
     let pE ← Term.elabTermEnsuringType progS (mkConst ``L.Prog)
     Term.synthesizeSyntheticMVarsNoPostponing
     let tabE ← instantiateMVars tabE
     let lytE ← instantiateMVars lytE
     let treeE ← instantiateMVars treeE
+    let nlocsE ← instantiateMVars nlocsE
+    let rankE ← instantiateMVars rankE
     let pE ← instantiateMVars pE
     let elems ← listElems pE
     let hiN := min hiN elems.size
     let elemTy := mkApp2 (mkConst ``Prod [0, 0]) (mkConst ``String) (mkConst ``L.FunDecl)
+    let natTy := mkConst ``Nat
+    let pairTy := mkApp2 (mkConst ``Prod [0, 0]) elemTy natTy
     let bytesTy := mkApp (mkConst ``List [0]) (mkConst ``UInt8)
     let snd (x : Lean.Expr) := mkApp3 (mkConst ``Prod.snd [0, 0]) (mkConst ``String) (mkConst ``L.FunDecl) x
-    let encFn ← withLocalDeclD `x elemTy fun x =>
-      mkLambdaFVars #[x] (mkApp (mkConst ``encodeCode) (mkApp4 (mkConst ``compileFn) tabE lytE treeE (snd x)))
-    -- Prove `encodeCode (compileFn tab lyt tree fd_i) = name.fn<i>` in batches
+    let encFn ← withLocalDeclD `x pairTy fun x => do
+      let x1 := mkApp3 (mkConst ``Prod.fst [0, 0]) elemTy natTy x
+      let idx := mkApp3 (mkConst ``Prod.snd [0, 0]) elemTy natTy x
+      mkLambdaFVars #[x]
+        (mkApp (mkConst ``encodeCode)
+          (mkAppN (mkConst ``compileOneFn) #[tabE, lytE, treeE, nlocsE, rankE, idx, snd x1]))
+    -- Prove `encodeCode (compileOneFn tab lyt tree nlocs rank i fd_i) = name.fn<i>` in batches
     let mut batch : Array (Name × Lean.Expr × Lean.Expr) := #[]
     for i in [loN:hiN] do
       let fnN := name ++ Name.mkSimple s!"fn{i}"
-      let lhs := mkApp (mkConst ``encodeCode) (mkApp4 (mkConst ``compileFn) tabE lytE treeE (snd elems[i]!))
+      let lhs := mkApp (mkConst ``encodeCode)
+        (mkAppN (mkConst ``compileOneFn) #[tabE, lytE, treeE, nlocsE, rankE, mkNatLit i, snd elems[i]!])
       batch := batch.push (fnN.appendAfter "_eq", lhs, mkConst fnN)
       if batch.size ≥ batchN then
         declEqBatch (name ++ Name.mkSimple s!"p{partIdx}_b{i}") bytesTy batch
         batch := #[]
     if !batch.isEmpty then
       declEqBatch (name ++ Name.mkSimple s!"p{partIdx}_blast") bytesTy batch
-    -- Assemble `(chunk.map encFn).flatten = name.part<partIdx>`
-    let mut pf := mkApp2 (mkConst ``Eq.refl [1]) bytesTy (mkApp (mkConst ``List.nil [0]) (mkConst ``UInt8))
+    -- Assemble `((chunk.zipIdx loN).map encFn).flatten = name.part<partIdx>`
+    let mut pf := mkAppN (mkConst ``map_zipIdx_flatten_nil)
+      #[elemTy, mkConst ``UInt8, encFn, mkNatLit hiN]
     let mut xsTail := mkApp (mkConst ``List.nil [0]) elemTy
     let mut bsTail := mkApp (mkConst ``List.nil [0]) bytesTy
     for i in (List.range (hiN - loN)).reverse do
       let idx := loN + i
       let fnN := name ++ Name.mkSimple s!"fn{idx}"
-      pf := mkAppN (mkConst ``map_flatten_cons_of)
-        #[elemTy, mkConst ``UInt8, encFn, elems[idx]!, xsTail, mkConst fnN, bsTail,
+      pf := mkAppN (mkConst ``map_zipIdx_flatten_cons_of)
+        #[elemTy, mkConst ``UInt8, encFn, mkNatLit idx, elems[idx]!, xsTail, mkConst fnN, bsTail,
           mkConst (fnN.appendAfter "_eq"), pf]
       xsTail := mkApp3 (mkConst ``List.cons [0]) elemTy elems[idx]! xsTail
       bsTail := mkApp3 (mkConst ``List.cons [0]) bytesTy (mkConst fnN) bsTail
     let partN := name ++ Name.mkSimple s!"part{partIdx}"
     let eqLhs := mkApp2 (mkConst ``List.flatten [0]) (mkConst ``UInt8)
-      (mkApp4 (mkConst ``List.map [0, 0]) elemTy bytesTy encFn xsTail)
+      (mkApp4 (mkConst ``List.map [0, 0]) pairTy bytesTy encFn
+        (mkApp3 (mkConst ``List.zipIdx [0]) elemTy xsTail (mkNatLit loN)))
     addThm (partN.appendAfter "_eq") (mkApp3 (mkConst ``Eq [1]) bytesTy eqLhs (mkConst partN)) pf
 
 syntax (name := wasmCodeAssembleCmd)
-  "wasm_code_assemble " ident " : " term:max term:max term:max term:max "[" num,* "]" : command
+  "wasm_code_assemble " ident " : " term:max term:max term:max term:max term:max term:max "[" num,* "]" : command
 
 @[command_elab wasmCodeAssembleCmd] def elabWasmCodeAssemble : CommandElab := fun stx => do
-  let `(wasm_code_assemble $n:ident : $tabS $lytS $treeS $progS [$cutsS,*]) := stx | throwUnsupportedSyntax
+  let `(wasm_code_assemble $n:ident : $tabS $lytS $treeS $nlocsS $rankS $progS [$cutsS,*]) := stx
+    | throwUnsupportedSyntax
   let name := (← getCurrNamespace) ++ n.getId
   let cuts := cutsS.getElems.map (·.getNat)
   liftTermElabM <| withTheReader Core.Context (fun c => { c with maxRecDepth := max c.maxRecDepth 200000, maxHeartbeats := 0 }) do
     let tabE ← Term.elabTermEnsuringType tabS (mkConst ``L.Tab)
     let lytE ← Term.elabTermEnsuringType lytS (mkConst ``WasmLayout)
     let treeE ← Term.elabTermEnsuringType treeS (mkConst ``L.NTree)
+    let nlocsE ← Term.elabTermEnsuringType nlocsS (mkApp (mkConst ``Array [0]) (mkConst ``Nat))
+    let rankE ← Term.elabTermEnsuringType rankS (mkApp (mkConst ``Array [0]) (mkConst ``Nat))
     let pE ← Term.elabTermEnsuringType progS (mkConst ``L.Prog)
     Term.synthesizeSyntheticMVarsNoPostponing
     let tabE ← instantiateMVars tabE
     let lytE ← instantiateMVars lytE
     let treeE ← instantiateMVars treeE
+    let nlocsE ← instantiateMVars nlocsE
+    let rankE ← instantiateMVars rankE
     let pE ← instantiateMVars pE
     let elems ← listElems pE
     if cuts.size < 2 || cuts[0]! != 0 || cuts.back! != elems.size then
       throwError "wasm_code_assemble: cuts must start at 0 and end at {elems.size}"
     let elemTy := mkApp2 (mkConst ``Prod [0, 0]) (mkConst ``String) (mkConst ``L.FunDecl)
     let progTy := mkApp (mkConst ``List [0]) elemTy
+    let natTy := mkConst ``Nat
+    let pairTy := mkApp2 (mkConst ``Prod [0, 0]) elemTy natTy
     let bytesTy := mkApp (mkConst ``List [0]) (mkConst ``UInt8)
     let snd (x : Lean.Expr) := mkApp3 (mkConst ``Prod.snd [0, 0]) (mkConst ``String) (mkConst ``L.FunDecl) x
-    let encFn ← withLocalDeclD `x elemTy fun x =>
-      mkLambdaFVars #[x] (mkApp (mkConst ``encodeCode) (mkApp4 (mkConst ``compileFn) tabE lytE treeE (snd x)))
-    let mut pf := mkApp3 (mkConst ``map_flatten_chunks_nil) elemTy (mkConst ``UInt8) encFn
-    let mut csTail := mkApp (mkConst ``List.nil [0]) progTy
+    let encFn ← withLocalDeclD `x pairTy fun x => do
+      let x1 := mkApp3 (mkConst ``Prod.fst [0, 0]) elemTy natTy x
+      let idx := mkApp3 (mkConst ``Prod.snd [0, 0]) elemTy natTy x
+      mkLambdaFVars #[x]
+        (mkApp (mkConst ``encodeCode)
+          (mkAppN (mkConst ``compileOneFn) #[tabE, lytE, treeE, nlocsE, rankE, idx, snd x1]))
+    let mut pf := mkAppN (mkConst ``map_zipIdx_flatten_nil)
+      #[elemTy, mkConst ``UInt8, encFn, mkNatLit elems.size]
+    let mut restList := mkApp (mkConst ``List.nil [0]) elemTy
     let mut bsTail := mkApp (mkConst ``List.nil [0]) bytesTy
     let numParts := cuts.size - 1
     for k in (List.range numParts).reverse do
@@ -661,13 +774,17 @@ syntax (name := wasmCodeAssembleCmd)
       let hi := cuts[k + 1]!
       let sliceList ← mkListLit elemTy (elems.extract lo hi).toList
       let partN := name ++ Name.mkSimple s!"part{k}"
-      pf := mkAppN (mkConst ``map_flatten_chunks_cons)
-        #[elemTy, mkConst ``UInt8, encFn, sliceList, csTail, mkConst partN, bsTail,
-          mkConst (partN.appendAfter "_eq"), pf]
-      csTail := mkApp3 (mkConst ``List.cons [0]) progTy sliceList csTail
+      let hlenPf := mkApp2 (mkConst ``Eq.refl [1]) natTy (mkNatLit hi)
+      pf := mkAppN (mkConst ``map_zipIdx_flatten_append_of)
+        #[elemTy, mkConst ``UInt8, encFn, mkNatLit lo, mkNatLit hi, sliceList, restList,
+          mkConst partN, bsTail, hlenPf, mkConst (partN.appendAfter "_eq"), pf]
+      restList := mkApp6 (mkConst ``HAppend.hAppend [0, 0, 0]) progTy progTy progTy
+        (mkApp2 (mkConst ``instHAppendOfAppend [0]) progTy (mkApp (mkConst ``List.instAppend [0]) elemTy))
+        sliceList restList
       bsTail := mkApp3 (mkConst ``List.cons [0]) bytesTy (mkConst partN) bsTail
     let eqLhs := mkApp2 (mkConst ``List.flatten [0]) (mkConst ``UInt8)
-      (mkApp4 (mkConst ``List.map [0, 0]) elemTy bytesTy encFn pE)
+      (mkApp4 (mkConst ``List.map [0, 0]) pairTy bytesTy encFn
+        (mkApp3 (mkConst ``List.zipIdx [0]) elemTy pE (mkNatLit 0)))
     let eqRhs := mkApp2 (mkConst ``List.flatten [0]) (mkConst ``UInt8) bsTail
     addThm (name.appendAfter "_userCode_eq") (mkApp3 (mkConst ``Eq [1]) bytesTy eqLhs eqRhs) pf
 

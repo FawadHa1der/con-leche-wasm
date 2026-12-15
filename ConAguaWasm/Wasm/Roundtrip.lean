@@ -267,6 +267,7 @@ def Instr.BinWf : Instr → Prop
   | .br l => l < 2 ^ 32
   | .br_if l => l < 2 ^ 32
   | .call x => x < 2 ^ 32
+  | .call_indirect ty tbl => ty < 2 ^ 32 ∧ tbl < 2 ^ 32
   | .local_get x => x < 2 ^ 32
   | .local_set x => x < 2 ^ 32
   | .local_tee x => x < 2 ^ 32
@@ -401,6 +402,14 @@ theorem decodeInstrsUntil_encodeInstrs :
           rw [decodeU32_encodeULEB hwi]
           simp only [bind, Option.bind, pure]
           rw [ih is allowElse term rest hwis hlen_rest hterm])
+      | call_indirect _ _ =>
+        simp only [encodeInstr, List.cons_append, List.nil_append, List.append_assoc, decodeInstrsUntil]
+        rw [if_op_ne _ _ _ _ _ (by decide) (by decide)]
+        rw [decodeU32_encodeULEB hwi.1]
+        simp only [bind, Option.bind]
+        rw [decodeU32_encodeULEB hwi.2]
+        simp only [pure]
+        rw [ih is allowElse term rest hwis hlen_rest hterm]
       | i64_load _ | i32_load8_u _ | i64_load8_u _ | i64_load32_u _
       | i64_store _ | i32_store8 _ | i64_store8 _ | i64_store32 _ =>
         simp only [encodeInstr, List.cons_append, List.nil_append, decodeInstrsUntil]
@@ -443,11 +452,18 @@ def Limits.BinWf (lim : Limits) : Prop :=
 
 def ExportDesc.BinWf : ExportDesc → Prop
   | .func i => i < 2 ^ 32
+  | .table i => i < 2 ^ 32
   | .mem i => i < 2 ^ 32
   | .glob i => i < 2 ^ 32
 
 def Export.BinWf (e : Export) : Prop :=
   e.name.toUTF8.data.toList.length < 2 ^ 32 ∧ e.desc.BinWf
+
+def Table.BinWf (lim : Limits) : Prop :=
+  lim.is64 = false ∧ lim.BinWf
+
+def ElemSeg.BinWf (e : ElemSeg) : Prop :=
+  e.tableIdx < 2 ^ 32 ∧ e.funcs.length < 2 ^ 32 ∧ ∀ fnIdx ∈ e.funcs, fnIdx < 2 ^ 32
 
 def Func.BinWf (f : Func) : Prop :=
   f.typeIdx < 2 ^ 32 ∧
@@ -469,6 +485,9 @@ structure Module.BinWf (m : Module) : Prop where
   funcsWf : ∀ f ∈ m.funcs, f.BinWf
   fnSecLen : (encodeVec (fun f => encodeULEB f.typeIdx) m.funcs).length < 2 ^ 32
   codeSecLen : (encodeVec encodeCode m.funcs).length < 2 ^ 32
+  tablesLen : m.tables.length < 2 ^ 32
+  tablesWf : ∀ lim ∈ m.tables, Table.BinWf lim
+  tablesSecLen : (encodeVec encodeTable m.tables).length < 2 ^ 32
   memsLen : m.mems.length < 2 ^ 32
   memsWf : ∀ lim ∈ m.mems, lim.BinWf
   memsSecLen : (encodeVec encodeLimits m.mems).length < 2 ^ 32
@@ -477,6 +496,9 @@ structure Module.BinWf (m : Module) : Prop where
   exportsLen : m.exports.length < 2 ^ 32
   exportsWf : ∀ e ∈ m.exports, e.BinWf
   exportsSecLen : (encodeVec encodeExport m.exports).length < 2 ^ 32
+  elemsLen : m.elems.length < 2 ^ 32
+  elemsWf : ∀ e ∈ m.elems, e.BinWf
+  elemsSecLen : (encodeVec encodeElemSeg m.elems).length < 2 ^ 32
   dataLen : m.data.length < 2 ^ 32
   dataWf : ∀ d ∈ m.data, d.BinWf
   dataSecLen : (encodeVec encodeDataSeg m.data).length < 2 ^ 32
@@ -522,6 +544,12 @@ theorem decodeLimits_encodeLimits {lim : Limits} (h : lim.BinWf) (rest : List UI
       simp only [bind, Option.bind]
       rw [decodeU64_encodeULEB (hmx m rfl)]; rfl
 
+theorem decodeTable_encodeTable {lim : Limits} (h : Table.BinWf lim) (rest : List UInt8) :
+    decodeTable (encodeTable lim ++ rest) = some (lim, rest) := by
+  simp only [decodeTable, encodeTable, List.cons_append, List.nil_append]
+  rw [decodeLimits_encodeLimits h.2 rest]
+  simp [h.1]
+
 theorem decodeConstInit_encodeConstInit (v : Val) (rest : List UInt8) :
     decodeConstInit (encodeConstInit v ++ rest) = some (v, rest) := by
   cases v with
@@ -554,6 +582,30 @@ theorem decodeExport_encodeExport {e : Export} (h : e.BinWf) (rest : List UInt8)
   rw [decodeName_encodeName e.name h.1]
   simp only [bind, Option.bind]
   rw [decodeExportDesc_encodeExportDesc h.2]; rfl
+
+theorem decodeElemSeg_encodeElemSeg {e : ElemSeg} (h : e.BinWf) (rest : List UInt8) :
+    decodeElemSeg (encodeElemSeg e ++ rest) = some (e, rest) := by
+  rcases e with ⟨tidx, off, funcs⟩
+  obtain ⟨htidx, hflen, hfwf⟩ := h
+  dsimp only at htidx hflen hfwf
+  simp only [decodeElemSeg, encodeElemSeg]
+  by_cases h0 : tidx = 0
+  · subst h0
+    simp only [beq_self_eq_true, ↓reduceIte, List.cons_append, List.nil_append, List.append_assoc]
+    rw [decodeSLEB32_encodeSLEB32]
+    simp only [bind, Option.bind]
+    rw [decodeVec_encodeVec encodeULEB decodeU32 (fun x => x < 2 ^ 32)
+      (fun _ hx r => decodeU32_encodeULEB hx r) funcs hflen hfwf]
+    rfl
+  · have hne : (tidx == 0) = false := beq_false_of_ne h0
+    simp only [hne, Bool.false_eq_true, ↓reduceIte, List.cons_append, List.nil_append, List.append_assoc]
+    rw [decodeU32_encodeULEB htidx]
+    simp only [bind, Option.bind]
+    rw [decodeSLEB32_encodeSLEB32]
+    simp only []
+    rw [decodeVec_encodeVec encodeULEB decodeU32 (fun x => x < 2 ^ 32)
+      (fun _ hx r => decodeU32_encodeULEB hx r) funcs hflen hfwf]
+    rfl
 
 theorem decodeLocalDecl_encodeLocalDecl {p : Nat × ValType} (h : p.1 < 2 ^ 32) (rest : List UInt8) :
     decodeLocalDecl (encodeLocalDecl p ++ rest) = some (p, rest) := by
@@ -696,119 +748,114 @@ private theorem encodeVec_encodeCode_map (fs : List Func) :
   simp only [encodeVec, List.length_map, List.flatMap_map]
   rfl
 
+private theorem head_optSec_ne {α : Type} (secId target : UInt8) (xs : List α)
+    (enc : α → List UInt8) (rest : List UInt8) (hne : secId ≠ target)
+    (hrest : ∀ b tl, rest = b :: tl → b ≠ target) :
+    ∀ b tl, encodeOptSection secId xs enc ++ rest = b :: tl → b ≠ target := by
+  intro b tl h
+  rcases head_encodeOptSection_eq secId xs enc rest b tl h with rfl | hr
+  · exact hne
+  · exact hrest b tl hr
+
 /-- **Main binary codec roundtrip theorem**:
     decoding the encoded bytes of any binary-well-formed `Wasm.Module` recovers the exact module. -/
 theorem decodeModule_encodeModule (m : Module) (hwf : m.BinWf) :
     decodeModule (encodeModule m) = some m := by
   simp only [decodeModule, encodeModule, wasmHeader, List.cons_append, List.nil_append, List.append_assoc]
+  have hfnEq : encodeOptSection 0x03 m.funcs (fun f => encodeULEB f.typeIdx) =
+      encodeOptSection 0x03 (m.funcs.map (·.typeIdx)) encodeULEB := by
+    cases m.funcs <;> simp [encodeOptSection, encodeSection, encodeVec, List.flatMap_map]
+  have hcodeEq : encodeOptSection 0x0A m.funcs encodeCode =
+      encodeOptSection 0x0A (m.funcs.map fun f => (f.locals, f.body)) encodeCodePair := by
+    cases m.funcs with
+    | nil => rfl
+    | cons f fs =>
+      simp only [encodeOptSection, List.isEmpty_cons, List.map_cons, Bool.false_eq_true,
+        ↓reduceIte, encodeSection, encodeVec_encodeCode_map]
+  have hnil : ∀ (t : UInt8) b tl, ([] : List UInt8) = b :: tl → b ≠ t := fun _ _ _ h => nomatch h
+  have hrest_data : ∀ (t : UInt8), (0x0B : UInt8) ≠ t →
+      ∀ b tl, encodeOptSection 0x0B m.data encodeDataSeg = b :: tl → b ≠ t := fun t hne b tl h =>
+    head_optSec_ne 0x0B t m.data encodeDataSeg [] hne (hnil t) b tl (by simpa using h)
   rw [decodeOptSection_encodeOptSection 0x01 m.types encodeFuncType decodeFuncType
     FuncType.BinWf (fun _ h r => decodeFuncType_encodeFuncType h r)
-    hwf.typesLen hwf.typesWf hwf.typesSecLen]
-  · simp only [bind, Option.bind]
-    have hfnEq : encodeOptSection 0x03 m.funcs (fun f => encodeULEB f.typeIdx) =
-        encodeOptSection 0x03 (m.funcs.map (·.typeIdx)) encodeULEB := by
-      cases m.funcs <;> simp [encodeOptSection, encodeSection, encodeVec, List.flatMap_map]
-    rw [hfnEq]
-    rw [decodeOptSection_encodeOptSection 0x03 (m.funcs.map (·.typeIdx)) encodeULEB decodeU32
-      (fun t => t < 2 ^ 32) (fun _ h r => decodeU32_encodeULEB h r)
-      (by simpa using hwf.funcsLen)
-      (by intro t ht; obtain ⟨f, hf, rfl⟩ := List.mem_map.mp ht; exact (hwf.funcsWf f hf).1)
-      (by simpa [encodeVec, List.flatMap_map] using hwf.fnSecLen)]
-    · dsimp only []
-      rw [decodeOptSection_encodeOptSection 0x05 m.mems encodeLimits decodeLimits
-        Limits.BinWf (fun _ h r => decodeLimits_encodeLimits h r)
-        hwf.memsLen hwf.memsWf hwf.memsSecLen]
-      · dsimp only []
-        rw [decodeOptSection_encodeOptSection 0x06 m.globals encodeGlobal decodeGlobal
-          (fun _ => True) (fun g _ r => decodeGlobal_encodeGlobal g r)
-          hwf.globalsLen (fun _ _ => trivial) hwf.globalsSecLen]
-        · dsimp only []
-          rw [decodeOptSection_encodeOptSection 0x07 m.exports encodeExport decodeExport
-            Export.BinWf (fun _ h r => decodeExport_encodeExport h r)
-            hwf.exportsLen hwf.exportsWf hwf.exportsSecLen]
-          · dsimp only []
-            have hcodeEq : encodeOptSection 0x0A m.funcs encodeCode =
-                encodeOptSection 0x0A (m.funcs.map fun f => (f.locals, f.body)) encodeCodePair := by
-              cases m.funcs with
-              | nil => rfl
-              | cons f fs =>
-                simp only [encodeOptSection, List.isEmpty_cons, List.map_cons, Bool.false_eq_true,
-                  ↓reduceIte, encodeSection, encodeVec_encodeCode_map]
-            rw [hcodeEq]
-            rw [decodeOptSection_encodeOptSection 0x0A (m.funcs.map fun f => (f.locals, f.body))
-              encodeCodePair decodeCodeBody
-              (fun p => ({ typeIdx := 0, locals := p.1, body := p.2 } : Func).BinWf)
-              (fun p hp r => decodeCodeBody_encodeCode hp r)
-              (by simpa using hwf.funcsLen)
-              (by
-                intro p hp
-                obtain ⟨f, hf, rfl⟩ := List.mem_map.mp hp
-                obtain ⟨_, h2, h3, h4, h5⟩ := hwf.funcsWf f hf
-                exact ⟨by show (0 : Nat) < 2 ^ 32; decide, h2, h3, h4, h5⟩)
-              (by rw [← encodeVec_encodeCode_map]; exact hwf.codeSecLen)]
-            · dsimp only []
-              have hdata := decodeOptSection_encodeOptSection 0x0B m.data encodeDataSeg decodeDataSeg
-                DataSeg.BinWf (fun _ h r => decodeDataSeg_encodeDataSeg h r)
-                hwf.dataLen hwf.dataWf hwf.dataSecLen [] (fun _ _ h => nomatch h)
-              rw [List.append_nil] at hdata
-              rw [hdata]
-              simp only [List.isEmpty_nil, Bool.not_true, Bool.false_eq_true, ↓reduceIte, zipFuncs_map]
-              rfl
-            · intro b tl h
-              have h1 := head_encodeOptSection_eq 0x0B m.data encodeDataSeg [] b tl (by simpa using h)
-              rcases h1 with rfl | hnil
-              · decide
-              · cases hnil
-          · intro b tl h
-            rcases head_encodeOptSection_eq 0x0A _ _ _ b tl h with rfl | h1
-            · decide
-            · rcases head_encodeOptSection_eq 0x0B _ _ [] b tl (by simpa using h1) with rfl | hnil
-              · decide
-              · cases hnil
-        · intro b tl h
-          rcases head_encodeOptSection_eq 0x07 _ _ _ b tl h with rfl | h1
-          · decide
-          · rcases head_encodeOptSection_eq 0x0A _ _ _ b tl h1 with rfl | h2
-            · decide
-            · rcases head_encodeOptSection_eq 0x0B _ _ [] b tl (by simpa using h2) with rfl | hnil
-              · decide
-              · cases hnil
-      · intro b tl h
-        rcases head_encodeOptSection_eq 0x06 _ _ _ b tl h with rfl | h1
-        · decide
-        · rcases head_encodeOptSection_eq 0x07 _ _ _ b tl h1 with rfl | h2
-          · decide
-          · rcases head_encodeOptSection_eq 0x0A _ _ _ b tl h2 with rfl | h3
-            · decide
-            · rcases head_encodeOptSection_eq 0x0B _ _ [] b tl (by simpa using h3) with rfl | hnil
-              · decide
-              · cases hnil
-    · intro b tl h
-      rcases head_encodeOptSection_eq 0x05 _ _ _ b tl h with rfl | h1
-      · decide
-      · rcases head_encodeOptSection_eq 0x06 _ _ _ b tl h1 with rfl | h2
-        · decide
-        · rcases head_encodeOptSection_eq 0x07 _ _ _ b tl h2 with rfl | h3
-          · decide
-          · rcases head_encodeOptSection_eq 0x0A _ _ _ b tl h3 with rfl | h4
-            · decide
-            · rcases head_encodeOptSection_eq 0x0B _ _ [] b tl (by simpa using h4) with rfl | hnil
-              · decide
-              · cases hnil
-  · intro b tl h
-    rcases head_encodeOptSection_eq 0x03 _ _ _ b tl h with rfl | h1
-    · decide
-    · rcases head_encodeOptSection_eq 0x05 _ _ _ b tl h1 with rfl | h2
-      · decide
-      · rcases head_encodeOptSection_eq 0x06 _ _ _ b tl h2 with rfl | h3
-        · decide
-        · rcases head_encodeOptSection_eq 0x07 _ _ _ b tl h3 with rfl | h4
-          · decide
-          · rcases head_encodeOptSection_eq 0x0A _ _ _ b tl h4 with rfl | h5
-            · decide
-            · rcases head_encodeOptSection_eq 0x0B _ _ [] b tl (by simpa using h5) with rfl | hnil
-              · decide
-              · cases hnil
+    hwf.typesLen hwf.typesWf hwf.typesSecLen _
+    (head_optSec_ne 0x03 0x01 _ _ _ (by decide) <|
+     head_optSec_ne 0x04 0x01 _ _ _ (by decide) <|
+     head_optSec_ne 0x05 0x01 _ _ _ (by decide) <|
+     head_optSec_ne 0x06 0x01 _ _ _ (by decide) <|
+     head_optSec_ne 0x07 0x01 _ _ _ (by decide) <|
+     head_optSec_ne 0x09 0x01 _ _ _ (by decide) <|
+     head_optSec_ne 0x0A 0x01 _ _ _ (by decide) (hrest_data 0x01 (by decide)))]
+  simp only [bind, Option.bind]
+  rw [hfnEq]
+  rw [decodeOptSection_encodeOptSection 0x03 (m.funcs.map (·.typeIdx)) encodeULEB decodeU32
+    (fun t => t < 2 ^ 32) (fun _ h r => decodeU32_encodeULEB h r)
+    (by simpa using hwf.funcsLen)
+    (by intro t ht; obtain ⟨f, hf, rfl⟩ := List.mem_map.mp ht; exact (hwf.funcsWf f hf).1)
+    (by simpa [encodeVec, List.flatMap_map] using hwf.fnSecLen) _
+    (head_optSec_ne 0x04 0x03 _ _ _ (by decide) <|
+     head_optSec_ne 0x05 0x03 _ _ _ (by decide) <|
+     head_optSec_ne 0x06 0x03 _ _ _ (by decide) <|
+     head_optSec_ne 0x07 0x03 _ _ _ (by decide) <|
+     head_optSec_ne 0x09 0x03 _ _ _ (by decide) <|
+     head_optSec_ne 0x0A 0x03 _ _ _ (by decide) (hrest_data 0x03 (by decide)))]
+  dsimp only []
+  rw [decodeOptSection_encodeOptSection 0x04 m.tables encodeTable decodeTable
+    Table.BinWf (fun _ h r => decodeTable_encodeTable h r)
+    hwf.tablesLen hwf.tablesWf hwf.tablesSecLen _
+    (head_optSec_ne 0x05 0x04 _ _ _ (by decide) <|
+     head_optSec_ne 0x06 0x04 _ _ _ (by decide) <|
+     head_optSec_ne 0x07 0x04 _ _ _ (by decide) <|
+     head_optSec_ne 0x09 0x04 _ _ _ (by decide) <|
+     head_optSec_ne 0x0A 0x04 _ _ _ (by decide) (hrest_data 0x04 (by decide)))]
+  dsimp only []
+  rw [decodeOptSection_encodeOptSection 0x05 m.mems encodeLimits decodeLimits
+    Limits.BinWf (fun _ h r => decodeLimits_encodeLimits h r)
+    hwf.memsLen hwf.memsWf hwf.memsSecLen _
+    (head_optSec_ne 0x06 0x05 _ _ _ (by decide) <|
+     head_optSec_ne 0x07 0x05 _ _ _ (by decide) <|
+     head_optSec_ne 0x09 0x05 _ _ _ (by decide) <|
+     head_optSec_ne 0x0A 0x05 _ _ _ (by decide) (hrest_data 0x05 (by decide)))]
+  dsimp only []
+  rw [decodeOptSection_encodeOptSection 0x06 m.globals encodeGlobal decodeGlobal
+    (fun _ => True) (fun g _ r => decodeGlobal_encodeGlobal g r)
+    hwf.globalsLen (fun _ _ => trivial) hwf.globalsSecLen _
+    (head_optSec_ne 0x07 0x06 _ _ _ (by decide) <|
+     head_optSec_ne 0x09 0x06 _ _ _ (by decide) <|
+     head_optSec_ne 0x0A 0x06 _ _ _ (by decide) (hrest_data 0x06 (by decide)))]
+  dsimp only []
+  rw [decodeOptSection_encodeOptSection 0x07 m.exports encodeExport decodeExport
+    Export.BinWf (fun _ h r => decodeExport_encodeExport h r)
+    hwf.exportsLen hwf.exportsWf hwf.exportsSecLen _
+    (head_optSec_ne 0x09 0x07 _ _ _ (by decide) <|
+     head_optSec_ne 0x0A 0x07 _ _ _ (by decide) (hrest_data 0x07 (by decide)))]
+  dsimp only []
+  rw [decodeOptSection_encodeOptSection 0x09 m.elems encodeElemSeg decodeElemSeg
+    ElemSeg.BinWf (fun _ h r => decodeElemSeg_encodeElemSeg h r)
+    hwf.elemsLen hwf.elemsWf hwf.elemsSecLen _
+    (head_optSec_ne 0x0A 0x09 _ _ _ (by decide) (hrest_data 0x09 (by decide)))]
+  dsimp only []
+  rw [hcodeEq]
+  rw [decodeOptSection_encodeOptSection 0x0A (m.funcs.map fun f => (f.locals, f.body))
+    encodeCodePair decodeCodeBody
+    (fun p => ({ typeIdx := 0, locals := p.1, body := p.2 } : Func).BinWf)
+    (fun p hp r => decodeCodeBody_encodeCode hp r)
+    (by simpa using hwf.funcsLen)
+    (by
+      intro p hp
+      obtain ⟨f, hf, rfl⟩ := List.mem_map.mp hp
+      obtain ⟨_, h2, h3, h4, h5⟩ := hwf.funcsWf f hf
+      exact ⟨by show (0 : Nat) < 2 ^ 32; decide, h2, h3, h4, h5⟩)
+    (by rw [← encodeVec_encodeCode_map]; exact hwf.codeSecLen) _
+    (hrest_data 0x0A (by decide))]
+  dsimp only []
+  have hdata := decodeOptSection_encodeOptSection 0x0B m.data encodeDataSeg decodeDataSeg
+    DataSeg.BinWf (fun _ h r => decodeDataSeg_encodeDataSeg h r)
+    hwf.dataLen hwf.dataWf hwf.dataSecLen [] (hnil 0x0B)
+  rw [List.append_nil] at hdata
+  rw [hdata]
+  simp only [List.isEmpty_nil, Bool.not_true, Bool.false_eq_true, ↓reduceIte, zipFuncs_map]
+  rfl
 
 theorem decodeModuleBytes_encodeModuleBytes (m : Module) (hwf : m.BinWf) :
     decodeModuleBytes (encodeModuleBytes m) = some m := by

@@ -88,15 +88,17 @@ private theorem memSection_is64 (Lyt : WasmLayout) {idx : Nat} (h : idx < Lyt.to
     exact ⟨{ min := 0, max := some capPages, is64 := true }, by simp [h1], rfl⟩
   · rw [List.getElem?_append_right (by simp; omega)]
     simp only [List.length_replicate]
-    rcases (show idx - (Lyt.nb + Lyt.nw) = 0 ∨ idx - (Lyt.nb + Lyt.nw) = 1 ∨ idx - (Lyt.nb + Lyt.nw) = 2 by omega) with
-      h0 | h0 | h0 <;> rw [h0]
+    rcases (show idx - (Lyt.nb + Lyt.nw) = 0 ∨ idx - (Lyt.nb + Lyt.nw) = 1 ∨
+        idx - (Lyt.nb + Lyt.nw) = 2 ∨ idx - (Lyt.nb + Lyt.nw) = 3 by omega) with
+      h0 | h0 | h0 | h0 <;> rw [h0]
+    · exact ⟨_, rfl, rfl⟩
     · exact ⟨_, rfl, rfl⟩
     · exact ⟨_, rfl, rfl⟩
     · exact ⟨_, rfl, rfl⟩
 
 private theorem globalSection_length (Lyt : WasmLayout) :
     Lyt.globalSection.length = Lyt.totalGlobals := by
-  simp [WasmLayout.globalSection, WasmLayout.totalGlobals, WasmLayout.gBufPhase, WasmLayout.gSolLen]
+  simp [WasmLayout.globalSection, WasmLayout.totalGlobals, WasmLayout.gSolLen]
   omega
 
 private theorem globalSection_get_0 (Lyt : WasmLayout) :
@@ -113,17 +115,22 @@ private theorem globalSection_get_i64 (Lyt : WasmLayout) {idx : Nat} (h1 : 2 ≤
   · rw [List.getElem?_append_right (by simp; omega)]
     simp only [List.length_cons, List.length_nil]
     rw [List.getElem?_replicate]
-    have hlt2 : idx - 4 < Lyt.nres + Lyt.ng + Lyt.nb + Lyt.nw + 3 := by
-      simp [WasmLayout.totalGlobals, WasmLayout.gBufPhase, WasmLayout.gSolLen] at h2; omega
+    have hlt2 : idx - 4 < Lyt.nres + Lyt.ng + Lyt.nb + Lyt.nw + 8 := by
+      simp [WasmLayout.totalGlobals, WasmLayout.gSolLen] at h2; omega
     simp [hlt2]
+
+private theorem validateMemArg_mem64_off {Lyt : WasmLayout} {ctx : ValidCtx}
+    (hmems : ctx.mems = Lyt.memSection.toArray) {maxAlign al memIdx off : Nat}
+    (hidx : memIdx < Lyt.totalMems) (hal : al ≤ maxAlign) (hoff : off < 2 ^ 64) :
+    validateMemArg ctx maxAlign { align := al, memIdx := memIdx, offset := off } = some .i64 := by
+  obtain ⟨lim, hget, his64⟩ := memSection_is64 Lyt hidx
+  simp [validateMemArg, hmems, hget, his64, hal, hoff, memAddrType]
 
 private theorem validateMemArg_mem64 {Lyt : WasmLayout} {ctx : ValidCtx}
     (hmems : ctx.mems = Lyt.memSection.toArray) {maxAlign al memIdx : Nat}
     (hidx : memIdx < Lyt.totalMems) (hal : al ≤ maxAlign) :
-    validateMemArg ctx maxAlign { align := al, memIdx := memIdx, offset := 0 } = some .i64 := by
-  obtain ⟨lim, hget, his64⟩ := memSection_is64 Lyt hidx
-  have h0 : 0 < 2 ^ 64 := by decide
-  simp [validateMemArg, hmems, hget, his64, hal, h0, memAddrType]
+    validateMemArg ctx maxAlign { align := al, memIdx := memIdx, offset := 0 } = some .i64 :=
+  validateMemArg_mem64_off hmems hidx hal (by decide)
 
 private theorem locals_replicate_i64 {n idx : Nat} (h : idx < n) :
     (List.replicate n ValType.i64).toArray[idx]? = some .i64 := by
@@ -132,7 +139,9 @@ private theorem locals_replicate_i64 {n idx : Nat} (h : idx < n) :
 private theorem all_typeIdx_lt {tab : L.Tab} {fnTree : L.NTree} {p : L.Prog} {cfg : DriverConfig}
     (checkIdx : Nat) :
     let Lyt := driverLayout tab p cfg
-    let funcs := Lyt.helperFuncs ++ compileProgFns tab Lyt fnTree p ++ Driver.driverFuncs tab Lyt cfg checkIdx
+    let funcs := Lyt.helperFuncs ++
+      compileProgFnsIter tab Lyt fnTree (progNLocals p) cfg.directRank p ++
+      Driver.driverFuncs tab Lyt cfg checkIdx
     ∀ f ∈ funcs, f.typeIdx < Lyt.typeSection.toArray.size := by
   intro Lyt funcs f hf
   have hts : Lyt.typeSection.toArray.size = Lyt.maxParams + 6 := by
@@ -143,20 +152,31 @@ private theorem all_typeIdx_lt {tab : L.Tab} {fnTree : L.NTree} {p : L.Prog} {cf
   rcases hf with (hh | hp') | hd
   · simp only [WasmLayout.helperFuncs, List.mem_append, List.mem_cons, List.not_mem_nil, or_false,
       List.mem_map, List.mem_range] at hh
-    rcases hh with ((((((((((((((rfl | rfl | rfl | rfl | rfl) | ⟨_, _, rfl⟩) | ⟨_, _, rfl⟩) | ⟨_, _, rfl⟩) |
+    rcases hh with (((((((((((((((rfl | rfl | rfl | rfl | rfl) | ⟨_, _, rfl⟩) | ⟨_, _, rfl⟩) | ⟨_, _, rfl⟩) |
       ⟨_, _, rfl⟩) | ⟨_, _, rfl⟩) | ⟨_, _, rfl⟩) | ⟨_, _, rfl⟩) | ⟨_, _, rfl⟩) |
-      ⟨_, _, rfl⟩) | ⟨_, _, rfl⟩) | ⟨_, _, rfl⟩) | ⟨_, _, rfl⟩) | ⟨_, _, rfl⟩) | ⟨_, _, rfl⟩ <;>
+      ⟨_, _, rfl⟩) | ⟨_, _, rfl⟩) | ⟨_, _, rfl⟩) | ⟨_, _, rfl⟩) | ⟨_, _, rfl⟩) | ⟨_, _, rfl⟩) | (rfl | rfl) <;>
     simp only [WasmLayout.mkFnMulhi, WasmLayout.mkFnLdRom, WasmLayout.mkFnLdRom8x8, WasmLayout.mkFnLdRomSlice,
       WasmLayout.mkFnLdRom8x8Slice, WasmLayout.mkFnLd8, WasmLayout.mkFnSt8, WasmLayout.mkFnLd8x8,
       WasmLayout.mkFnLd64, WasmLayout.mkFnSt64, WasmLayout.mkFnLd32, WasmLayout.mkFnSt32,
       WasmLayout.mkFnLd32h, WasmLayout.mkFnLd64t, WasmLayout.mkFnSt64t, WasmLayout.mkFnLd32t,
       WasmLayout.mkFnSt32t, WasmLayout.mkFnLd32ht, WasmLayout.mkFnLen64t,
+      WasmLayout.mkFnStackGrow, WasmLayout.mkFnTrampoline,
       WasmLayout.tyVoid, WasmLayout.tyI64ToI64, WasmLayout.tyI64I64ToI64, WasmLayout.tyI64I32ToI64,
       WasmLayout.tyI64I64I32ToI64, WasmLayout.tyI64I64I64ToI64] <;> omega
-  · simp only [compileProgFns, List.mem_map] at hp'
-    obtain ⟨⟨name, fd⟩, hmem, rfl⟩ := hp'
-    have hle : fd.nparams ≤ Lyt.maxParams := progMaxParams_ge_mem hmem
-    simp only [compileFn, WasmLayout.tyVoid]; omega
+  · obtain ⟨i, hi, hgetF⟩ := List.getElem_of_mem hp'
+    have hltP : i < p.length := by
+      have := compileProgFnsIter_length tab Lyt fnTree (progNLocals p) cfg.directRank p; omega
+    have hgetP : p[i]? = some p[i] := List.getElem?_eq_getElem hltP
+    have hgetIter := compileProgFnsIter_getElem? tab Lyt fnTree (progNLocals p) cfg.directRank p i
+    rw [List.getElem?_eq_getElem hi, hgetP] at hgetIter
+    simp only [Option.map_some, Option.some.injEq] at hgetIter
+    have hfEq : f = compileOneFn tab Lyt fnTree (progNLocals p) cfg.directRank i p[i].2 := by
+      rw [← hgetF, hgetIter]
+    have hmemP : p[i] ∈ p := List.getElem_mem hltP
+    have hle : p[i].2.nparams ≤ Lyt.maxParams := progMaxParams_ge_mem hmemP
+    rw [hfEq]; unfold compileOneFn; split
+    · simp only [compileFn, WasmLayout.tyVoid]; omega
+    · simp only [compileCfgFn, WasmLayout.tyVoid]; omega
   · simp only [Driver.driverFuncs, List.mem_cons, List.not_mem_nil, or_false] at hd
     rcases hd with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
     simp only [Driver.mkFnCopyInFromSol, Driver.mkFnCopyHdrfFromOut, Driver.mkFnCaStart, Driver.mkFnCaStartC,
@@ -165,7 +185,7 @@ private theorem all_typeIdx_lt {tab : L.Tab} {fnTree : L.NTree} {p : L.Prog} {cf
 
 /-! ## Resolved `funcTypes` specification for `compileCheckerModule` -/
 
-private structure ModCtxWf (tab : L.Tab) (Lyt : WasmLayout) (p : L.Prog) (checkIdx : Nat)
+private structure ModCtxWf (tab : L.Tab) (Lyt : WasmLayout) (p : L.Prog) (directRank : Array Nat)
     (funcTypes : Array FuncType) : Prop where
   fnMulhi : funcTypes[Lyt.fnMulhi]? = some { params := [.i64, .i64], results := [.i64] }
   fnLdRom : funcTypes[Lyt.fnLdRom]? = some { params := [.i64], results := [.i64] }
@@ -186,11 +206,12 @@ private structure ModCtxWf (tab : L.Tab) (Lyt : WasmLayout) (p : L.Prog) (checkI
   fnSt32t : ∀ j < Lyt.nw, funcTypes[Lyt.fnSt32t j]? = some { params := [.i64, .i64, .i64], results := [] }
   fnLd32ht : ∀ j < Lyt.nw, funcTypes[Lyt.fnLd32ht j]? = some { params := [.i64, .i64, .i32], results := [.i64] }
   fnLen64t : ∀ j < Lyt.nw, funcTypes[Lyt.fnLen64t j]? = some { params := [.i64], results := [.i64] }
-  fnOfL : ∀ idx name fd, p[idx]? = some (name, fd) →
+  fnStackGrow : funcTypes[Lyt.fnStackGrow]? = some { params := [.i64], results := [] }
+  fnTrampoline : funcTypes[Lyt.fnTrampoline]? = some { params := [.i64], results := [] }
+  fnOfL_direct : ∀ idx name fd, p[idx]? = some (name, fd) → 0 < directRank.getD idx 0 →
     funcTypes[Lyt.fnOfL idx]? = some { params := List.replicate fd.nparams .i64, results := [] }
   fnCopyInFromSol : funcTypes[Lyt.fnCopyInFromSol]? = some { params := [.i64], results := [] }
   fnCopyHdrfFromOut : funcTypes[Lyt.fnCopyHdrfFromOut]? = some { params := [], results := [] }
-  fnCheck : funcTypes[Lyt.fnOfL checkIdx]? = some { params := [], results := [] }
 
 private theorem funcTypes_getElem?_of_func {types : List FuncType} {funcs : List Func} {i : Nat} {f : Func}
     (hf : funcs[i]? = some f) {ft : FuncType} (hft : types[f.typeIdx]? = some ft) :
@@ -203,17 +224,19 @@ private theorem funcTypes_getElem?_of_func {types : List FuncType} {funcs : List
   rw [List.getElem?_toArray, List.getElem?_map, hf]
   simp only [Option.map_some, hget]
 
-private theorem modCtxWf_of {tab : L.Tab} {fnTree : L.NTree} {p : L.Prog} {cfg : DriverConfig}
-    (hcfg : DriverCfgWf tab fnTree p cfg) :
+private theorem modCtxWf_of {tab : L.Tab} {fnTree : L.NTree} {p : L.Prog} {cfg : DriverConfig} :
     let Lyt := driverLayout tab p cfg
     let checkIdx := (fnTree.find (L.nameCode cfg.checkFn)).getD 0
-    let funcs := Lyt.helperFuncs ++ compileProgFns tab Lyt fnTree p ++ Driver.driverFuncs tab Lyt cfg checkIdx
+    let funcs := Lyt.helperFuncs ++
+      compileProgFnsIter tab Lyt fnTree (progNLocals p) cfg.directRank p ++
+      Driver.driverFuncs tab Lyt cfg checkIdx
     let funcTypes := (funcs.map fun f => Lyt.typeSection.toArray[f.typeIdx]!).toArray
-    ModCtxWf tab Lyt p checkIdx funcTypes := by
+    ModCtxWf tab Lyt p cfg.directRank funcTypes := by
   intro Lyt checkIdx funcs funcTypes
   have hmp : 4 ≤ Lyt.maxParams := progMaxParams_ge p
   have hHelperLen : Lyt.helperFuncs.length = Lyt.helperCount := Lyt.helperFuncs_length
-  have hProgLen : (compileProgFns tab Lyt fnTree p).length = p.length := by simp [compileProgFns]
+  have hProgLen : (compileProgFnsIter tab Lyt fnTree (progNLocals p) cfg.directRank p).length = p.length :=
+    compileProgFnsIter_length tab Lyt fnTree (progNLocals p) cfg.directRank p
   have hLookupH : ∀ (i : Nat) (f : Func), Lyt.helperFuncs[i]? = some f → funcs[i]? = some f := by
     intro i f hi
     have hlt : i < Lyt.helperFuncs.length := (List.getElem?_eq_some_iff.mp hi).1
@@ -229,23 +252,41 @@ private theorem modCtxWf_of {tab : L.Tab} {fnTree : L.NTree} {p : L.Prog} {cfg :
     rw [← hxs, List.getElem?_append_right (Nat.le_add_right _ _)]
     simp [hi]
   have hGetL : ∀ (idx : Nat) (name : L.FnName) (fd : L.FunDecl), p[idx]? = some (name, fd) →
-      funcs[Lyt.fnOfL idx]? = some (compileFn tab Lyt fnTree fd) := by
+      funcs[Lyt.fnOfL idx]? = some (compileOneFn tab Lyt fnTree (progNLocals p) cfg.directRank idx fd) := by
     intro idx name fd hget
     have hidx : idx < p.length := (List.getElem?_eq_some_iff.mp hget).1
     simp only [funcs, WasmLayout.fnOfL]
     rw [List.getElem?_append_left (by rw [List.length_append, hHelperLen, hProgLen]; omega)]
     rw [List.getElem?_append_right (by rw [hHelperLen]; exact Nat.le_add_right _ _)]
-    simp [hHelperLen, compileProgFns, List.getElem?_map, hget]
+    rw [hHelperLen, Nat.add_sub_cancel_left, compileProgFnsIter_getElem?, hget]; rfl
   have hGetD : ∀ (k : Nat), k < 7 →
       funcs[Lyt.drvBase + k]? = (Driver.driverFuncs tab Lyt cfg checkIdx)[k]? := by
     intro k hk
-    have hlen : (Lyt.helperFuncs ++ compileProgFns tab Lyt fnTree p).length = Lyt.drvBase := by
+    have hlen : (Lyt.helperFuncs ++ compileProgFnsIter tab Lyt fnTree (progNLocals p) cfg.directRank p).length =
+        Lyt.drvBase := by
       rw [List.length_append, hHelperLen, hProgLen]; rfl
     simp only [funcs]
     rw [List.getElem?_append_right (by rw [hlen]; exact Nat.le_add_right _ _)]
     simp [hlen]
-  obtain ⟨cIdx, cFd, hfind, hcget, _, hcnp⟩ := hcfg.checkIdx
-  have hchkEq : checkIdx = cIdx := by simp [checkIdx, hfind]
+  have hGetSG : Lyt.helperFuncs[Lyt.fnStackGrow]? = some Lyt.mkFnStackGrow := by
+    simp only [WasmLayout.helperFuncs, WasmLayout.fnStackGrow, WasmLayout.wordFnBase]
+    rw [List.getElem?_append_right (by simp; omega)]
+    have hsub : 5 + 3 * Lyt.nb + 11 * Lyt.nw -
+        (5 + (Lyt.nb + (Lyt.nb + (Lyt.nb + (Lyt.nw + (Lyt.nw + (Lyt.nw + (Lyt.nw +
+          (Lyt.nw + (Lyt.nw + (Lyt.nw + (Lyt.nw + (Lyt.nw + (Lyt.nw + Lyt.nw)))))))))))))) = 0 := by omega
+    simp only [List.length_append, List.length_cons, List.length_nil, List.length_map, List.length_range]
+    rw [show 5 + 3 * Lyt.nb + 11 * Lyt.nw -
+      ((((((((((((((0 + 1 + 1 + 1 + 1 + 1) + Lyt.nb) + Lyt.nb) + Lyt.nb) + Lyt.nw) + Lyt.nw) +
+        Lyt.nw) + Lyt.nw) + Lyt.nw) + Lyt.nw) + Lyt.nw) + Lyt.nw) + Lyt.nw) + Lyt.nw + Lyt.nw) = 0 by omega]
+    rfl
+  have hGetTr : Lyt.helperFuncs[Lyt.fnTrampoline]? = some Lyt.mkFnTrampoline := by
+    simp only [WasmLayout.helperFuncs, WasmLayout.fnTrampoline, WasmLayout.wordFnBase]
+    rw [List.getElem?_append_right (by simp; omega)]
+    simp only [List.length_append, List.length_cons, List.length_nil, List.length_map, List.length_range]
+    rw [show 5 + 3 * Lyt.nb + 11 * Lyt.nw + 1 -
+      ((((((((((((((0 + 1 + 1 + 1 + 1 + 1) + Lyt.nb) + Lyt.nb) + Lyt.nb) + Lyt.nw) + Lyt.nw) +
+        Lyt.nw) + Lyt.nw) + Lyt.nw) + Lyt.nw) + Lyt.nw) + Lyt.nw) + Lyt.nw) + Lyt.nw + Lyt.nw) = 1 by omega]
+    rfl
   refine {
     fnMulhi := funcTypes_getElem?_of_func (hLookupH 0 Lyt.mkFnMulhi (by simp [WasmLayout.helperFuncs])) (typeSection_get_2 Lyt)
     fnLdRom := funcTypes_getElem?_of_func (hLookupH 1 Lyt.mkFnLdRom (by simp [WasmLayout.helperFuncs])) (typeSection_get_1 Lyt)
@@ -255,76 +296,77 @@ private theorem modCtxWf_of {tab : L.Tab} {fnTree : L.NTree} {p : L.Prog} {cfg :
     fnLd8 := fun q hq => funcTypes_getElem?_of_func (hLookupH _ _ (by
       simp only [WasmLayout.helperFuncs, WasmLayout.fnLd8]
       exact hHelpPre (hHelpPre (hHelpPre (hHelpPre (hHelpPre (hHelpPre (hHelpPre (hHelpPre
-        (hHelpPre (hHelpPre (hHelpPre (hHelpPre (hHelpPre
-          (hHelpLast 5 Lyt.nb Lyt.mkFnLd8 _ q (by simp) hq))))))))))))))) (typeSection_get_1 Lyt)
+        (hHelpPre (hHelpPre (hHelpPre (hHelpPre (hHelpPre (hHelpPre
+          (hHelpLast 5 Lyt.nb Lyt.mkFnLd8 _ q (by simp) hq)))))))))))))))) (typeSection_get_1 Lyt)
     fnSt8 := fun q hq => funcTypes_getElem?_of_func (hLookupH _ _ (by
       simp only [WasmLayout.helperFuncs, WasmLayout.fnSt8]
       exact hHelpPre (hHelpPre (hHelpPre (hHelpPre (hHelpPre (hHelpPre (hHelpPre (hHelpPre
-        (hHelpPre (hHelpPre (hHelpPre (hHelpPre
-          (hHelpLast (5 + Lyt.nb) Lyt.nb Lyt.mkFnSt8 _ q (by simp; omega) hq)))))))))))))) (typeSection_get_void Lyt (k := 2) (by omega))
+        (hHelpPre (hHelpPre (hHelpPre (hHelpPre (hHelpPre
+          (hHelpLast (5 + Lyt.nb) Lyt.nb Lyt.mkFnSt8 _ q (by simp; omega) hq))))))))))))))) (typeSection_get_void Lyt (k := 2) (by omega))
     fnLd8x8 := fun q hq => funcTypes_getElem?_of_func (hLookupH _ _ (by
       simp only [WasmLayout.helperFuncs, WasmLayout.fnLd8x8]
       exact hHelpPre (hHelpPre (hHelpPre (hHelpPre (hHelpPre (hHelpPre (hHelpPre (hHelpPre
-        (hHelpPre (hHelpPre (hHelpPre
-          (hHelpLast (5 + 2 * Lyt.nb) Lyt.nb Lyt.mkFnLd8x8 _ q (by simp; omega) hq))))))))))))) (typeSection_get_1 Lyt)
+        (hHelpPre (hHelpPre (hHelpPre (hHelpPre
+          (hHelpLast (5 + 2 * Lyt.nb) Lyt.nb Lyt.mkFnLd8x8 _ q (by simp; omega) hq)))))))))))))) (typeSection_get_1 Lyt)
     fnLd64 := fun j hj => funcTypes_getElem?_of_func (hLookupH _ _ (by
       simp only [WasmLayout.helperFuncs, WasmLayout.fnLd64, WasmLayout.wordFnBase]
       exact hHelpPre (hHelpPre (hHelpPre (hHelpPre (hHelpPre (hHelpPre (hHelpPre (hHelpPre
-        (hHelpPre (hHelpPre
-          (hHelpLast (5 + 3 * Lyt.nb) Lyt.nw Lyt.mkFnLd64 _ j (by simp; omega) hj)))))))))))) (typeSection_get_1 Lyt)
+        (hHelpPre (hHelpPre (hHelpPre
+          (hHelpLast (5 + 3 * Lyt.nb) Lyt.nw Lyt.mkFnLd64 _ j (by simp; omega) hj))))))))))))) (typeSection_get_1 Lyt)
     fnSt64 := fun j hj => funcTypes_getElem?_of_func (hLookupH _ _ (by
       simp only [WasmLayout.helperFuncs, WasmLayout.fnSt64, WasmLayout.wordFnBase]
       exact hHelpPre (hHelpPre (hHelpPre (hHelpPre (hHelpPre (hHelpPre (hHelpPre (hHelpPre
-        (hHelpPre
-          (hHelpLast (5 + 3 * Lyt.nb + Lyt.nw) Lyt.nw Lyt.mkFnSt64 _ j (by simp; omega) hj))))))))))) (typeSection_get_void Lyt (k := 2) (by omega))
+        (hHelpPre (hHelpPre
+          (hHelpLast (5 + 3 * Lyt.nb + Lyt.nw) Lyt.nw Lyt.mkFnSt64 _ j (by simp; omega) hj)))))))))))) (typeSection_get_void Lyt (k := 2) (by omega))
     fnLd32 := fun j hj => funcTypes_getElem?_of_func (hLookupH _ _ (by
       simp only [WasmLayout.helperFuncs, WasmLayout.fnLd32, WasmLayout.wordFnBase]
       exact hHelpPre (hHelpPre (hHelpPre (hHelpPre (hHelpPre (hHelpPre (hHelpPre (hHelpPre
-        (hHelpLast (5 + 3 * Lyt.nb + 2 * Lyt.nw) Lyt.nw Lyt.mkFnLd32 _ j (by simp; omega) hj)))))))))) (typeSection_get_1 Lyt)
+        (hHelpPre
+          (hHelpLast (5 + 3 * Lyt.nb + 2 * Lyt.nw) Lyt.nw Lyt.mkFnLd32 _ j (by simp; omega) hj))))))))))) (typeSection_get_1 Lyt)
     fnSt32 := fun j hj => funcTypes_getElem?_of_func (hLookupH _ _ (by
       simp only [WasmLayout.helperFuncs, WasmLayout.fnSt32, WasmLayout.wordFnBase]
-      exact hHelpPre (hHelpPre (hHelpPre (hHelpPre (hHelpPre (hHelpPre (hHelpPre
-        (hHelpLast (5 + 3 * Lyt.nb + 3 * Lyt.nw) Lyt.nw Lyt.mkFnSt32 _ j (by simp; omega) hj))))))))) (typeSection_get_void Lyt (k := 2) (by omega))
+      exact hHelpPre (hHelpPre (hHelpPre (hHelpPre (hHelpPre (hHelpPre (hHelpPre (hHelpPre
+        (hHelpLast (5 + 3 * Lyt.nb + 3 * Lyt.nw) Lyt.nw Lyt.mkFnSt32 _ j (by simp; omega) hj)))))))))) (typeSection_get_void Lyt (k := 2) (by omega))
     fnLd32h := fun j hj => funcTypes_getElem?_of_func (hLookupH _ _ (by
       simp only [WasmLayout.helperFuncs, WasmLayout.fnLd32h, WasmLayout.wordFnBase]
-      exact hHelpPre (hHelpPre (hHelpPre (hHelpPre (hHelpPre (hHelpPre
-        (hHelpLast (5 + 3 * Lyt.nb + 4 * Lyt.nw) Lyt.nw Lyt.mkFnLd32h _ j (by simp; omega) hj)))))))) (typeSection_get_1i32 Lyt)
+      exact hHelpPre (hHelpPre (hHelpPre (hHelpPre (hHelpPre (hHelpPre (hHelpPre
+        (hHelpLast (5 + 3 * Lyt.nb + 4 * Lyt.nw) Lyt.nw Lyt.mkFnLd32h _ j (by simp; omega) hj))))))))) (typeSection_get_1i32 Lyt)
     fnLd64t := fun j hj => funcTypes_getElem?_of_func (hLookupH _ _ (by
       simp only [WasmLayout.helperFuncs, WasmLayout.fnLd64t, WasmLayout.wordFnBase]
-      exact hHelpPre (hHelpPre (hHelpPre (hHelpPre (hHelpPre
-        (hHelpLast (5 + 3 * Lyt.nb + 5 * Lyt.nw) Lyt.nw Lyt.mkFnLd64t _ j (by simp; omega) hj))))))) (typeSection_get_2 Lyt)
+      exact hHelpPre (hHelpPre (hHelpPre (hHelpPre (hHelpPre (hHelpPre
+        (hHelpLast (5 + 3 * Lyt.nb + 5 * Lyt.nw) Lyt.nw Lyt.mkFnLd64t _ j (by simp; omega) hj)))))))) (typeSection_get_2 Lyt)
     fnSt64t := fun j hj => funcTypes_getElem?_of_func (hLookupH _ _ (by
       simp only [WasmLayout.helperFuncs, WasmLayout.fnSt64t, WasmLayout.wordFnBase]
-      exact hHelpPre (hHelpPre (hHelpPre (hHelpPre
-        (hHelpLast (5 + 3 * Lyt.nb + 6 * Lyt.nw) Lyt.nw Lyt.mkFnSt64t _ j (by simp; omega) hj)))))) (typeSection_get_void Lyt (k := 3) (by omega))
+      exact hHelpPre (hHelpPre (hHelpPre (hHelpPre (hHelpPre
+        (hHelpLast (5 + 3 * Lyt.nb + 6 * Lyt.nw) Lyt.nw Lyt.mkFnSt64t _ j (by simp; omega) hj))))))) (typeSection_get_void Lyt (k := 3) (by omega))
     fnLd32t := fun j hj => funcTypes_getElem?_of_func (hLookupH _ _ (by
       simp only [WasmLayout.helperFuncs, WasmLayout.fnLd32t, WasmLayout.wordFnBase]
-      exact hHelpPre (hHelpPre (hHelpPre
-        (hHelpLast (5 + 3 * Lyt.nb + 7 * Lyt.nw) Lyt.nw Lyt.mkFnLd32t _ j (by simp; omega) hj))))) (typeSection_get_2 Lyt)
+      exact hHelpPre (hHelpPre (hHelpPre (hHelpPre
+        (hHelpLast (5 + 3 * Lyt.nb + 7 * Lyt.nw) Lyt.nw Lyt.mkFnLd32t _ j (by simp; omega) hj)))))) (typeSection_get_2 Lyt)
     fnSt32t := fun j hj => funcTypes_getElem?_of_func (hLookupH _ _ (by
       simp only [WasmLayout.helperFuncs, WasmLayout.fnSt32t, WasmLayout.wordFnBase]
-      exact hHelpPre (hHelpPre
-        (hHelpLast (5 + 3 * Lyt.nb + 8 * Lyt.nw) Lyt.nw Lyt.mkFnSt32t _ j (by simp; omega) hj)))) (typeSection_get_void Lyt (k := 3) (by omega))
+      exact hHelpPre (hHelpPre (hHelpPre
+        (hHelpLast (5 + 3 * Lyt.nb + 8 * Lyt.nw) Lyt.nw Lyt.mkFnSt32t _ j (by simp; omega) hj))))) (typeSection_get_void Lyt (k := 3) (by omega))
     fnLd32ht := fun j hj => funcTypes_getElem?_of_func (hLookupH _ _ (by
       simp only [WasmLayout.helperFuncs, WasmLayout.fnLd32ht, WasmLayout.wordFnBase]
-      exact hHelpPre
-        (hHelpLast (5 + 3 * Lyt.nb + 9 * Lyt.nw) Lyt.nw Lyt.mkFnLd32ht _ j (by simp; omega) hj))) (typeSection_get_2i32 Lyt)
+      exact hHelpPre (hHelpPre
+        (hHelpLast (5 + 3 * Lyt.nb + 9 * Lyt.nw) Lyt.nw Lyt.mkFnLd32ht _ j (by simp; omega) hj)))) (typeSection_get_2i32 Lyt)
     fnLen64t := fun j hj => funcTypes_getElem?_of_func (hLookupH _ _ (by
       simp only [WasmLayout.helperFuncs, WasmLayout.fnLen64t, WasmLayout.wordFnBase]
-      exact hHelpLast (5 + 3 * Lyt.nb + 10 * Lyt.nw) Lyt.nw Lyt.mkFnLen64t _ j (by simp; omega) hj)) (typeSection_get_1 Lyt)
-    fnOfL := fun idx name fd hget =>
-      funcTypes_getElem?_of_func (hGetL idx name fd hget)
+      exact hHelpPre
+        (hHelpLast (5 + 3 * Lyt.nb + 10 * Lyt.nw) Lyt.nw Lyt.mkFnLen64t _ j (by simp; omega) hj))) (typeSection_get_1 Lyt)
+    fnStackGrow := funcTypes_getElem?_of_func (hLookupH _ _ hGetSG) (typeSection_get_void Lyt (k := 1) (by omega))
+    fnTrampoline := funcTypes_getElem?_of_func (hLookupH _ _ hGetTr) (typeSection_get_void Lyt (k := 1) (by omega))
+    fnOfL_direct := fun idx name fd hget hdir => by
+      have hfn := hGetL idx name fd hget
+      unfold compileOneFn at hfn
+      simp only [hdir, ↓reduceIte] at hfn
+      exact funcTypes_getElem?_of_func hfn
         (typeSection_get_void Lyt (k := fd.nparams) (progMaxParams_ge_mem (List.mem_of_getElem? hget)))
     fnCopyInFromSol :=
       funcTypes_getElem?_of_func (hGetD 0 (by decide)) (typeSection_get_void Lyt (k := 1) (by omega))
     fnCopyHdrfFromOut :=
       funcTypes_getElem?_of_func (hGetD 1 (by decide)) (typeSection_get_void Lyt (k := 0) (by omega))
-    fnCheck := by
-      rw [hchkEq]
-      have h := funcTypes_getElem?_of_func (hGetL cIdx cfg.checkFn cFd hcget)
-        (typeSection_get_void Lyt (k := cFd.nparams) (progMaxParams_ge_mem (List.mem_of_getElem? hcget)))
-      rw [hcnp] at h
-      exact h
   }
 
 /-! ## Part 1: Validation of helper functions (`Lyt.helperFuncs`) -/
@@ -354,28 +396,30 @@ private theorem validate_frozenGuard {ctx : ValidCtx} {Lyt : WasmLayout}
       StackState.popRev, StackState.checkEnd, BlockType.results]
   · rfl
 
-private theorem validate_helperFuncs {tab : L.Tab} {Lyt : WasmLayout} {p : L.Prog} {checkIdx : Nat}
-    {funcTypes : Array FuncType} (hft : ModCtxWf tab Lyt p checkIdx funcTypes)
+private theorem validate_helperFuncs {tab : L.Tab} {Lyt : WasmLayout} {p : L.Prog} {directRank : Array Nat}
+    {funcTypes : Array FuncType} (hft : ModCtxWf tab Lyt p directRank funcTypes)
     (hmp : 4 ≤ Lyt.maxParams) :
     ∀ f ∈ Lyt.helperFuncs,
-      validateFunc Lyt.typeSection.toArray funcTypes Lyt.memSection.toArray Lyt.globalSection.toArray f = true := by
+      validateFunc Lyt.typeSection.toArray funcTypes Lyt.tableSection.toArray
+        Lyt.memSection.toArray Lyt.globalSection.toArray f = true := by
   have hmemByte : ∀ q < Lyt.nb, Lyt.memByte q < Lyt.totalMems := fun q hq => by
     simp [WasmLayout.memByte, WasmLayout.totalMems]; omega
   have hmemWord : ∀ j < Lyt.nw, Lyt.memWord j < Lyt.totalMems := fun j hj => by
     simp [WasmLayout.memWord, WasmLayout.totalMems]; omega
   have hmemRom : Lyt.memRom < Lyt.totalMems := by simp [WasmLayout.memRom, WasmLayout.totalMems]
+  have hmemStack : Lyt.memStack < Lyt.totalMems := by simp [WasmLayout.memStack, WasmLayout.totalMems]
   have hgLen : ∀ k < Lyt.nb + Lyt.nw, Lyt.globalSection[Lyt.gLen k]? =
       some { ty := .i64, mutable := true, init := .i64 0 } := fun k hk =>
     globalSection_get_i64 Lyt (by simp [WasmLayout.gLen]; omega)
-      (by simp [WasmLayout.gLen, WasmLayout.totalGlobals, WasmLayout.gBufPhase, WasmLayout.gSolLen]; omega)
+      (by simp [WasmLayout.gLen, WasmLayout.totalGlobals, WasmLayout.gSolLen]; omega)
   have htier : ∀ j < Lyt.nw, Lyt.tier1Idx j < Lyt.nw := fun j hj => by
     unfold WasmLayout.tier1Idx; split <;> omega
   intro f hf
   simp only [WasmLayout.helperFuncs, List.mem_append, List.mem_cons, List.not_mem_nil, or_false,
     List.mem_map, List.mem_range] at hf
-  rcases hf with ((((((((((((((rfl | rfl | rfl | rfl | rfl) | ⟨q, hq, rfl⟩) | ⟨q, hq, rfl⟩) | ⟨q, hq, rfl⟩) |
+  rcases hf with (((((((((((((((rfl | rfl | rfl | rfl | rfl) | ⟨q, hq, rfl⟩) | ⟨q, hq, rfl⟩) | ⟨q, hq, rfl⟩) |
     ⟨j, hj, rfl⟩) | ⟨j, hj, rfl⟩) | ⟨j, hj, rfl⟩) | ⟨j, hj, rfl⟩) | ⟨j, hj, rfl⟩) |
-    ⟨j, hj, rfl⟩) | ⟨j, hj, rfl⟩) | ⟨j, hj, rfl⟩) | ⟨j, hj, rfl⟩) | ⟨j, hj, rfl⟩) | ⟨j, hj, rfl⟩
+    ⟨j, hj, rfl⟩) | ⟨j, hj, rfl⟩) | ⟨j, hj, rfl⟩) | ⟨j, hj, rfl⟩) | ⟨j, hj, rfl⟩) | ⟨j, hj, rfl⟩) | (rfl | rfl)
   · -- mkFnMulhi
     simp [validateFunc, WasmLayout.mkFnMulhi, typeSection_get_2, Func.flatLocals,
       validateInstrs, validateInstr, StackState.push, StackState.pop, StackState.popAll,
@@ -437,7 +481,8 @@ private theorem validate_helperFuncs {tab : L.Tab} {Lyt : WasmLayout} {p : L.Pro
       typeSection_get_void Lyt (k := 2) (by omega), Func.flatLocals]
     rw [validateInstrs_append, validate_frozenGuard rfl j]
     let ctxInner : ValidCtx := {
-      funcTypes := funcTypes, mems := Lyt.memSection.toArray, globals := Lyt.globalSection.toArray,
+      types := Lyt.typeSection.toArray, funcTypes := funcTypes, tables := Lyt.tableSection.toArray,
+      mems := Lyt.memSection.toArray, globals := Lyt.globalSection.toArray,
       locals := #[.i64, .i64, .i64, .i64, .i64], results := [], labels := [[], []] }
     have hgrow := validate_emitGrowToWord (Lyt := Lyt) (ctx := ctxInner) rfl (hmemWord j hj)
       (wLoc := 0) (cLoc := 2) (nLoc := 3) (waLoc := 4) rfl rfl rfl rfl
@@ -467,7 +512,8 @@ private theorem validate_helperFuncs {tab : L.Tab} {Lyt : WasmLayout} {p : L.Pro
       typeSection_get_void Lyt (k := 2) (by omega), Func.flatLocals]
     rw [validateInstrs_append, validate_frozenGuard rfl j]
     let ctxInner : ValidCtx := {
-      funcTypes := funcTypes, mems := Lyt.memSection.toArray, globals := Lyt.globalSection.toArray,
+      types := Lyt.typeSection.toArray, funcTypes := funcTypes, tables := Lyt.tableSection.toArray,
+      mems := Lyt.memSection.toArray, globals := Lyt.globalSection.toArray,
       locals := #[.i64, .i64, .i64, .i64, .i64, .i64], results := [], labels := [[], []] }
     have hgrow := validate_emitGrowToWord (Lyt := Lyt) (ctx := ctxInner) rfl (hmemWord j hj)
       (wLoc := 2) (cLoc := 3) (nLoc := 4) (waLoc := 5) rfl rfl rfl rfl
@@ -521,6 +567,36 @@ private theorem validate_helperFuncs {tab : L.Tab} {Lyt : WasmLayout} {p : L.Pro
       hgLen (Lyt.memWord (Lyt.tier1Idx j)) (by have := htier j hj; simp [WasmLayout.memWord]; omega),
       validateInstrs, validateInstr, StackState.push, StackState.pushAll, StackState.pop,
       StackState.popAll, StackState.popRev, StackState.checkEnd, BlockType.results]
+  · -- mkFnStackGrow
+    obtain ⟨lim, hmem, his64⟩ := memSection_is64 Lyt hmemStack
+    simp [validateFunc, WasmLayout.mkFnStackGrow, typeSection_get_void Lyt (k := 1) (by omega), Func.flatLocals,
+      globalSection_get_0, hmem, his64, memAddrType,
+      validateInstrs, validateInstr, StackState.push, StackState.pushAll, StackState.pop,
+      StackState.popAll, StackState.popRev, StackState.checkEnd, BlockType.results]
+  · -- mkFnTrampoline
+    have hgFP := globalSection_get_i64 Lyt (idx := Lyt.gFP) (by simp [WasmLayout.gFP, WasmLayout.gSolLen])
+      (by simp [WasmLayout.gFP, WasmLayout.totalGlobals])
+    have hgSP := globalSection_get_i64 Lyt (idx := Lyt.gSP) (by simp [WasmLayout.gSP, WasmLayout.gSolLen])
+      (by simp [WasmLayout.gSP, WasmLayout.totalGlobals])
+    have hgCurFn := globalSection_get_i64 Lyt (idx := Lyt.gCurFn) (by simp [WasmLayout.gCurFn, WasmLayout.gSolLen])
+      (by simp [WasmLayout.gCurFn, WasmLayout.totalGlobals])
+    have hgCurPC := globalSection_get_i64 Lyt (idx := Lyt.gCurPC) (by simp [WasmLayout.gCurPC, WasmLayout.gSolLen])
+      (by simp [WasmLayout.gCurPC, WasmLayout.totalGlobals])
+    have hgAction := globalSection_get_i64 Lyt (idx := Lyt.gAction) (by simp [WasmLayout.gAction, WasmLayout.gSolLen])
+      (by simp [WasmLayout.gAction, WasmLayout.totalGlobals])
+    have hm0 := fun (ctx : ValidCtx) (h : ctx.mems = Lyt.memSection.toArray) =>
+      validateMemArg_mem64_off h (maxAlign := 3) (al := 3) (off := 0) hmemStack (by decide) (by decide)
+    have hm8 := fun (ctx : ValidCtx) (h : ctx.mems = Lyt.memSection.toArray) =>
+      validateMemArg_mem64_off h (maxAlign := 3) (al := 3) (off := 8) hmemStack (by decide) (by decide)
+    have hm16 := fun (ctx : ValidCtx) (h : ctx.mems = Lyt.memSection.toArray) =>
+      validateMemArg_mem64_off h (maxAlign := 3) (al := 3) (off := 16) hmemStack (by decide) (by decide)
+    have htbl0 : Lyt.tableSection.toArray[0]? = some { min := Lyt.nFns, max := some Lyt.nFns, is64 := false } := rfl
+    simp [validateFunc, WasmLayout.mkFnTrampoline, typeSection_get_void Lyt (k := 1) (by omega),
+      typeSection_get_void Lyt (k := 0) (by omega), Func.flatLocals,
+      hft.fnStackGrow, globalSection_get_0, hgFP, hgSP, hgCurFn, hgCurPC, hgAction,
+      hm0, hm8, hm16, htbl0, memAddrType,
+      validateInstrs, validateInstr, StackState.push, StackState.pushAll, StackState.pop,
+      StackState.popAll, StackState.popRev, StackState.checkEnd, BlockType.results]
 
 /-! ## Part 2: Validation of compiled L functions (`compileProgFns`) -/
 
@@ -529,8 +605,8 @@ private theorem wordIdx_lt_nw {tab : L.Tab} {Lyt : WasmLayout} (_hnb : Lyt.nb = 
   have ⟨hge, hlt⟩ := tab.pos64_lt hs
   simp only [wordIdx]; omega
 
-private theorem validate_compileExpr {tab : L.Tab} {Lyt : WasmLayout} {p : L.Prog} {checkIdx : Nat}
-    {ctx : ValidCtx} (hft : ModCtxWf tab Lyt p checkIdx ctx.funcTypes)
+private theorem validate_compileExpr {tab : L.Tab} {Lyt : WasmLayout} {p : L.Prog} {directRank : Array Nat}
+    {ctx : ValidCtx} (hft : ModCtxWf tab Lyt p directRank ctx.funcTypes)
     (hglobs : ctx.globals = Lyt.globalSection.toArray)
     (hnb : Lyt.nb = tab.nb) (hnw : Lyt.nw = tab.nw) (hng : Lyt.ng = tab.ng)
     {nloc : Nat} (hloc : ∀ x < nloc, ctx.locals[x]? = some .i64) :
@@ -566,13 +642,13 @@ private theorem validate_compileExpr {tab : L.Tab} {Lyt : WasmLayout} {p : L.Pro
     intro hwf s
     have hlt := tab.pos8_lt hwf
     have hg := globalSection_get_i64 Lyt (idx := Lyt.gLen (tab.pos8 a)) (by simp [WasmLayout.gLen]; omega)
-      (by simp [WasmLayout.gLen, WasmLayout.totalGlobals, WasmLayout.gBufPhase, WasmLayout.gSolLen]; omega)
+      (by simp [WasmLayout.gLen, WasmLayout.totalGlobals, WasmLayout.gSolLen]; omega)
     simp [compileExpr, validateInstrs, validateInstr, hglobs, hg]
   | len64 a =>
     intro hwf s
     have ⟨_, hlt⟩ := tab.pos64_lt hwf
     have hg := globalSection_get_i64 Lyt (idx := Lyt.gLen (tab.pos64 ↑a)) (by simp [WasmLayout.gLen]; omega)
-      (by simp [WasmLayout.gLen, WasmLayout.totalGlobals, WasmLayout.gBufPhase, WasmLayout.gSolLen]; omega)
+      (by simp [WasmLayout.gLen, WasmLayout.totalGlobals, WasmLayout.gSolLen]; omega)
     simp [compileExpr, validateInstrs, validateInstr, hglobs, hg]
   | cmpw c a b iha ihb =>
     intro hwf s
@@ -588,7 +664,7 @@ private theorem validate_compileExpr {tab : L.Tab} {Lyt : WasmLayout} {p : L.Pro
     intro hwf s
     simp only [exprWf, decide_eq_true_eq] at hwf
     have hg := globalSection_get_i64 Lyt (idx := Lyt.gVar g.id) (by simp [WasmLayout.gVar]; omega)
-      (by simp [WasmLayout.gVar, WasmLayout.totalGlobals, WasmLayout.gBufPhase, WasmLayout.gSolLen]; omega)
+      (by simp [WasmLayout.gVar, WasmLayout.totalGlobals, WasmLayout.gSolLen]; omega)
     simp [compileExpr, validateInstrs, validateInstr, hglobs, hg]
   | ld64t a t i iht ihi =>
     intro hwf s
@@ -626,10 +702,10 @@ private theorem validate_compileExpr {tab : L.Tab} {Lyt : WasmLayout} {p : L.Pro
     simp [compileExpr, validateInstrs_append, iht hwf.1.2, ihi hwf.2, validateInstrs, validateInstr,
       hft.fnLd32ht _ hlt, StackState.push, StackState.pushAll, StackState.pop, StackState.popAll, StackState.popRev]
 
-private theorem validate_compileCond {tab : L.Tab} {Lyt : WasmLayout} {p : L.Prog} {checkIdx : Nat}
+private theorem validate_compileCond {tab : L.Tab} {Lyt : WasmLayout} {p : L.Prog} {directRank : Array Nat}
     (hnb : Lyt.nb = tab.nb) (hnw : Lyt.nw = tab.nw) (hng : Lyt.ng = tab.ng) {nloc : Nat} :
     ∀ (c : L.Cond) (ctx : ValidCtx),
-      ModCtxWf tab Lyt p checkIdx ctx.funcTypes →
+      ModCtxWf tab Lyt p directRank ctx.funcTypes →
       ctx.globals = Lyt.globalSection.toArray →
       (∀ x < nloc, ctx.locals[x]? = some .i64) →
       condWf tab nloc c = true → ∀ (s : StackState),
@@ -677,13 +753,13 @@ private theorem validate_zeroResFrom {ctx : ValidCtx} {Lyt : WasmLayout}
       intro s hle'
       rw [List.range_succ, List.flatMap_append, validateInstrs_append, ih s (by omega)]
       have hg := globalSection_get_i64 Lyt (idx := Lyt.gRes (start + n)) (by simp [WasmLayout.gRes]; omega)
-        (by simp [WasmLayout.gRes, WasmLayout.totalGlobals, WasmLayout.gBufPhase, WasmLayout.gSolLen]; omega)
+        (by simp [WasmLayout.gRes, WasmLayout.totalGlobals, WasmLayout.gSolLen]; omega)
       simp [validateInstrs, validateInstr, hglobs, hg, StackState.push, StackState.pop]
   · have h0 : Lyt.nres - start = 0 := by omega
     rw [h0]; rfl
 
-private theorem validate_flatMap_exprs {tab : L.Tab} {Lyt : WasmLayout} {p : L.Prog} {checkIdx : Nat}
-    {ctx : ValidCtx} (hft : ModCtxWf tab Lyt p checkIdx ctx.funcTypes)
+private theorem validate_flatMap_exprs {tab : L.Tab} {Lyt : WasmLayout} {p : L.Prog} {directRank : Array Nat}
+    {ctx : ValidCtx} (hft : ModCtxWf tab Lyt p directRank ctx.funcTypes)
     (hglobs : ctx.globals = Lyt.globalSection.toArray)
     (hnb : Lyt.nb = tab.nb) (hnw : Lyt.nw = tab.nw) (hng : Lyt.ng = tab.ng)
     {nloc : Nat} (hloc : ∀ x < nloc, ctx.locals[x]? = some .i64) :
@@ -722,7 +798,7 @@ private theorem validate_setRes_reverse {ctx : ValidCtx} {Lyt : WasmLayout}
     intro hle ts poly
     rw [List.range_succ, List.reverse_append, List.reverse_singleton, List.map_append, validateInstrs_append]
     have hg := globalSection_get_i64 Lyt (idx := Lyt.gRes k) (by simp [WasmLayout.gRes]; omega)
-      (by simp [WasmLayout.gRes, WasmLayout.totalGlobals, WasmLayout.gBufPhase, WasmLayout.gSolLen]; omega)
+      (by simp [WasmLayout.gRes, WasmLayout.totalGlobals, WasmLayout.gSolLen]; omega)
     simp only [List.map_cons, List.map_nil, validateInstrs_singleton, validateInstr, hglobs, List.getElem?_toArray, hg,
       List.replicate_succ, List.cons_append, StackState.pop, beq_self_eq_true, ↓reduceIte]
     exact ih (by omega) ts poly
@@ -742,7 +818,7 @@ private theorem validate_popCallRes {ctx : ValidCtx} {Lyt : WasmLayout}
     rw [List.zipIdx_cons, List.flatMap_cons, validateInstrs_append]
     by_cases hlt : i0 < Lyt.nres
     · have hg := globalSection_get_i64 Lyt (idx := Lyt.gRes i0) (by simp [WasmLayout.gRes]; omega)
-        (by simp [WasmLayout.gRes, WasmLayout.totalGlobals, WasmLayout.gBufPhase, WasmLayout.gSolLen]; omega)
+        (by simp [WasmLayout.gRes, WasmLayout.totalGlobals, WasmLayout.gSolLen]; omega)
       have h1 : validateInstrs ctx (if i0 < Lyt.nres then [.global_get (Lyt.gRes i0), .local_set x]
           else [.i64_const 0, .local_set x]) s = some s := by
         simp [hlt, validateInstrs, validateInstr, hglobs, hg, hloc x hwf.1, StackState.push, StackState.pop]
@@ -760,8 +836,8 @@ private theorem validate_emitSliceCheck {ctx : ValidCtx} {iLoc lLoc cLoc : Nat}
     StackState.push, StackState.pushAll, StackState.pop, StackState.popAll, StackState.popRev,
     StackState.checkEnd, BlockType.results]
 
-private theorem validate_emitWArrTier {tab : L.Tab} {Lyt : WasmLayout} {p : L.Prog} {checkIdx : Nat}
-    {ctx : ValidCtx} (hft : ModCtxWf tab Lyt p checkIdx ctx.funcTypes)
+private theorem validate_emitWArrTier {tab : L.Tab} {Lyt : WasmLayout} {p : L.Prog} {directRank : Array Nat}
+    {ctx : ValidCtx} (hft : ModCtxWf tab Lyt p directRank ctx.funcTypes)
     (hglobs : ctx.globals = Lyt.globalSection.toArray)
     (hnb : Lyt.nb = tab.nb) (hnw : Lyt.nw = tab.nw) (hng : Lyt.ng = tab.ng)
     {nloc : Nat} (hloc : ∀ x < nloc, ctx.locals[x]? = some .i64)
@@ -773,8 +849,8 @@ private theorem validate_emitWArrTier {tab : L.Tab} {Lyt : WasmLayout} {p : L.Pr
     simp only [warrWf, Bool.and_eq_true] at hw
     exact validate_compileExpr hft hglobs hnb hnw hng hloc t hw.2 s
 
-private theorem validate_emitWArrLen {tab : L.Tab} {Lyt : WasmLayout} {p : L.Prog} {checkIdx : Nat}
-    {ctx : ValidCtx} (hft : ModCtxWf tab Lyt p checkIdx ctx.funcTypes)
+private theorem validate_emitWArrLen {tab : L.Tab} {Lyt : WasmLayout} {p : L.Prog} {directRank : Array Nat}
+    {ctx : ValidCtx} (hft : ModCtxWf tab Lyt p directRank ctx.funcTypes)
     (hglobs : ctx.globals = Lyt.globalSection.toArray)
     (hnb : Lyt.nb = tab.nb) (hnw : Lyt.nw = tab.nw)
     {nloc tLoc : Nat} (ht : ctx.locals[tLoc]? = some .i64)
@@ -784,7 +860,7 @@ private theorem validate_emitWArrLen {tab : L.Tab} {Lyt : WasmLayout} {p : L.Pro
   | plain a =>
     have ⟨_, hlt⟩ := tab.pos64_lt hw
     have hg := globalSection_get_i64 Lyt (idx := Lyt.gLen (tab.pos64 ↑a)) (by simp [WasmLayout.gLen]; omega)
-      (by simp [WasmLayout.gLen, WasmLayout.totalGlobals, WasmLayout.gBufPhase, WasmLayout.gSolLen]; omega)
+      (by simp [WasmLayout.gLen, WasmLayout.totalGlobals, WasmLayout.gSolLen]; omega)
     simp [emitWArrLen, validateInstrs, validateInstr, hglobs, hg]
   | tier a t =>
     simp only [warrWf, Bool.and_eq_true] at hw
@@ -792,8 +868,8 @@ private theorem validate_emitWArrLen {tab : L.Tab} {Lyt : WasmLayout} {p : L.Pro
     simp [emitWArrLen, validateInstrs, validateInstr, ht, hft.fnLen64t _ hlt,
       StackState.push, StackState.pushAll, StackState.pop, StackState.popAll, StackState.popRev]
 
-private theorem validate_emitWArrLd {tab : L.Tab} {Lyt : WasmLayout} {p : L.Prog} {checkIdx : Nat}
-    {ctx : ValidCtx} (hft : ModCtxWf tab Lyt p checkIdx ctx.funcTypes)
+private theorem validate_emitWArrLd {tab : L.Tab} {Lyt : WasmLayout} {p : L.Prog} {directRank : Array Nat}
+    {ctx : ValidCtx} (hft : ModCtxWf tab Lyt p directRank ctx.funcTypes)
     (hnb : Lyt.nb = tab.nb) (hnw : Lyt.nw = tab.nw)
     {nloc tLoc : Nat} (ht : ctx.locals[tLoc]? = some .i64)
     {w : L.WArr} (hw : warrWf tab nloc w = true) {idxInstrs : List Instr}
@@ -810,8 +886,8 @@ private theorem validate_emitWArrLd {tab : L.Tab} {Lyt : WasmLayout} {p : L.Prog
     simp [emitWArrLd, validateInstrs_append, validateInstrs, validateInstr, ht, hidx,
       hft.fnLd64t _ hlt, StackState.push, StackState.pushAll, StackState.pop, StackState.popAll, StackState.popRev]
 
-private theorem validate_emitWArrSt {tab : L.Tab} {Lyt : WasmLayout} {p : L.Prog} {checkIdx : Nat}
-    {ctx : ValidCtx} (hft : ModCtxWf tab Lyt p checkIdx ctx.funcTypes)
+private theorem validate_emitWArrSt {tab : L.Tab} {Lyt : WasmLayout} {p : L.Prog} {directRank : Array Nat}
+    {ctx : ValidCtx} (hft : ModCtxWf tab Lyt p directRank ctx.funcTypes)
     (hnb : Lyt.nb = tab.nb) (hnw : Lyt.nw = tab.nw)
     {nloc tLoc : Nat} (ht : ctx.locals[tLoc]? = some .i64)
     {w : L.WArr} (hw : warrWf tab nloc w = true) {idxInstrs valInstrs : List Instr}
@@ -837,13 +913,13 @@ private theorem validate_emitBSrcLen {tab : L.Tab} {Lyt : WasmLayout}
   | arr a =>
     have hlt := tab.pos8_lt hsrc
     have hg := globalSection_get_i64 Lyt (idx := Lyt.gLen (tab.pos8 a)) (by simp [WasmLayout.gLen]; omega)
-      (by simp [WasmLayout.gLen, WasmLayout.totalGlobals, WasmLayout.gBufPhase, WasmLayout.gSolLen]; omega)
+      (by simp [WasmLayout.gLen, WasmLayout.totalGlobals, WasmLayout.gSolLen]; omega)
     simp [emitBSrcLen, validateInstrs, validateInstr, hglobs, hg]
   | rom d =>
     simp [emitBSrcLen, validateInstrs, validateInstr]
 
-private theorem validate_emitBSrcLd {tab : L.Tab} {Lyt : WasmLayout} {p : L.Prog} {checkIdx : Nat}
-    {ctx : ValidCtx} (hft : ModCtxWf tab Lyt p checkIdx ctx.funcTypes)
+private theorem validate_emitBSrcLd {tab : L.Tab} {Lyt : WasmLayout} {p : L.Prog} {directRank : Array Nat}
+    {ctx : ValidCtx} (hft : ModCtxWf tab Lyt p directRank ctx.funcTypes)
     (hnb : Lyt.nb = tab.nb) {src : L.BSrc} (hsrc : bsrcWf tab src = true) {idxInstrs : List Instr}
     (hidx : ∀ s, validateInstrs ctx idxInstrs s = some (s.push .i64)) (s : StackState) :
     validateInstrs ctx (emitBSrcLd tab Lyt src idxInstrs) s = some (s.push .i64) := by
@@ -856,40 +932,42 @@ private theorem validate_emitBSrcLd {tab : L.Tab} {Lyt : WasmLayout} {p : L.Prog
     simp [emitBSrcLd, validateInstrs_append, validateInstrs, validateInstr, hidx, hft.fnLdRomSlice,
       StackState.push, StackState.pushAll, StackState.pop, StackState.popAll, StackState.popRev]
 
-private theorem validate_compileStmt {tab : L.Tab} {fnTree : L.NTree} {Lyt : WasmLayout} {p : L.Prog} {checkIdx : Nat}
+private theorem validate_compileStmt {tab : L.Tab} {fnTree : L.NTree} {Lyt : WasmLayout} {p : L.Prog}
+    {directRank : Array Nat}
     (htree : fnIdxTree p = some fnTree)
     (hnb : Lyt.nb = tab.nb) (hnw : Lyt.nw = tab.nw) (hng : Lyt.ng = tab.ng) (hnres : Lyt.nres = tab.nres)
     {nloc : Nat} :
     ∀ (stmt : L.Stmt) (ctx : ValidCtx) (brkDepth : Option Nat),
-      ModCtxWf tab Lyt p checkIdx ctx.funcTypes →
+      ModCtxWf tab Lyt p directRank ctx.funcTypes →
       ctx.globals = Lyt.globalSection.toArray →
       ctx.results = [] →
       (∀ l ∈ ctx.labels, l = []) →
       (∀ d, brkDepth = some d → d < ctx.labels.length) →
       (∀ x < nloc + 6, ctx.locals[x]? = some .i64) →
       stmtWf tab fnTree (progParamArity p) nloc stmt = true →
+      stmtOnlyDirect fnTree directRank stmt = true →
       ∀ (poly : Bool),
         ∃ poly', validateInstrs ctx (compileStmt tab Lyt fnTree nloc brkDepth stmt) { vals := [], poly := poly } =
           some { vals := [], poly := poly' } := by
   intro stmt
   have hgFuel := globalSection_get_i64 Lyt (idx := Lyt.gFuel) (by simp [WasmLayout.gFuel])
-    (by simp [WasmLayout.gFuel, WasmLayout.totalGlobals, WasmLayout.gBufPhase, WasmLayout.gSolLen]; omega)
+    (by simp [WasmLayout.gFuel, WasmLayout.totalGlobals, WasmLayout.gSolLen])
   have hgErr := globalSection_get_i64 Lyt (idx := Lyt.gErrcode) (by simp [WasmLayout.gErrcode])
-    (by simp [WasmLayout.gErrcode, WasmLayout.totalGlobals, WasmLayout.gBufPhase, WasmLayout.gSolLen])
+    (by simp [WasmLayout.gErrcode, WasmLayout.totalGlobals, WasmLayout.gSolLen])
   have hgStat := globalSection_get_0 Lyt
   induction stmt with
   | skip =>
-    intro ctx brk _ _ _ _ _ _ _ poly
+    intro ctx brk _ _ _ _ _ _ _ _ poly
     exact ⟨poly, rfl⟩
   | set x e =>
-    intro ctx brk hft hgl _ _ _ hloc hwf poly
+    intro ctx brk hft hgl _ _ _ hloc hwf _ poly
     simp only [stmtWf, Bool.and_eq_true, decide_eq_true_eq] at hwf
     refine ⟨poly, ?_⟩
     simp [compileStmt, validateInstrs_append,
       validate_compileExpr hft hgl hnb hnw hng (fun y hy => hloc y (by omega)) e hwf.2,
       validateInstrs_singleton, validateInstr, hloc x (Nat.lt_trans hwf.1 (by omega)), StackState.push, StackState.pop]
   | st8 a i e =>
-    intro ctx brk hft hgl _ _ _ hloc hwf poly
+    intro ctx brk hft hgl _ _ _ hloc hwf _ poly
     simp only [stmtWf, Bool.and_eq_true] at hwf
     have hlt : tab.pos8 a < Lyt.nb := by rw [hnb]; exact tab.pos8_lt hwf.1.1
     refine ⟨poly, ?_⟩
@@ -899,7 +977,7 @@ private theorem validate_compileStmt {tab : L.Tab} {fnTree : L.NTree} {Lyt : Was
       validateInstrs_singleton, validateInstr, hft.fnSt8 _ hlt,
       StackState.push, StackState.pushAll, StackState.pop, StackState.popAll, StackState.popRev]
   | st64 a i e =>
-    intro ctx brk hft hgl _ _ _ hloc hwf poly
+    intro ctx brk hft hgl _ _ _ hloc hwf _ poly
     simp only [stmtWf, Bool.and_eq_true] at hwf
     have hlt := wordIdx_lt_nw hnb hnw hwf.1.1
     refine ⟨poly, ?_⟩
@@ -909,7 +987,7 @@ private theorem validate_compileStmt {tab : L.Tab} {fnTree : L.NTree} {Lyt : Was
       validateInstrs_singleton, validateInstr, hft.fnSt64 _ hlt,
       StackState.push, StackState.pushAll, StackState.pop, StackState.popAll, StackState.popRev]
   | st64t a t i e =>
-    intro ctx brk hft hgl _ _ _ hloc hwf poly
+    intro ctx brk hft hgl _ _ _ hloc hwf _ poly
     simp only [stmtWf, Bool.and_eq_true] at hwf
     have hlt := wordIdx_lt_nw hnb hnw (tab.adj64 a hwf.1.1.1).1
     refine ⟨poly, ?_⟩
@@ -920,7 +998,7 @@ private theorem validate_compileStmt {tab : L.Tab} {fnTree : L.NTree} {Lyt : Was
       validateInstrs_singleton, validateInstr, hft.fnSt64t _ hlt,
       StackState.push, StackState.pushAll, StackState.pop, StackState.popAll, StackState.popRev]
   | st32t a t i e =>
-    intro ctx brk hft hgl _ _ _ hloc hwf poly
+    intro ctx brk hft hgl _ _ _ hloc hwf _ poly
     simp only [stmtWf, Bool.and_eq_true] at hwf
     have hlt := wordIdx_lt_nw hnb hnw (tier32Dom_dom0 hwf.1.1.1)
     refine ⟨poly, ?_⟩
@@ -931,23 +1009,25 @@ private theorem validate_compileStmt {tab : L.Tab} {fnTree : L.NTree} {Lyt : Was
       validateInstrs_singleton, validateInstr, hft.fnSt32t _ hlt,
       StackState.push, StackState.pushAll, StackState.pop, StackState.popAll, StackState.popRev]
   | gset g e =>
-    intro ctx brk hft hgl _ _ _ hloc hwf poly
+    intro ctx brk hft hgl _ _ _ hloc hwf _ poly
     simp only [stmtWf, Bool.and_eq_true, decide_eq_true_eq] at hwf
     have hg := globalSection_get_i64 Lyt (idx := Lyt.gVar g.id) (by simp [WasmLayout.gVar]; omega)
-      (by simp [WasmLayout.gVar, WasmLayout.totalGlobals, WasmLayout.gBufPhase, WasmLayout.gSolLen]; omega)
+      (by simp [WasmLayout.gVar, WasmLayout.totalGlobals, WasmLayout.gSolLen]; omega)
     refine ⟨poly, ?_⟩
     simp [compileStmt, validateInstrs_append,
       validate_compileExpr hft hgl hnb hnw hng (fun y hy => hloc y (by omega)) e hwf.2,
       validateInstrs_singleton, validateInstr, hgl, hg, StackState.push, StackState.pop]
   | seq s1 s2 ih1 ih2 =>
-    intro ctx brk hft hgl hres hlbls hbrk hloc hwf poly
+    intro ctx brk hft hgl hres hlbls hbrk hloc hwf hdir poly
     simp only [stmtWf, Bool.and_eq_true] at hwf
-    obtain ⟨p1, h1⟩ := ih1 ctx brk hft hgl hres hlbls hbrk hloc hwf.1 poly
-    obtain ⟨p2, h2⟩ := ih2 ctx brk hft hgl hres hlbls hbrk hloc hwf.2 p1
+    simp only [stmtOnlyDirect, Bool.and_eq_true] at hdir
+    obtain ⟨p1, h1⟩ := ih1 ctx brk hft hgl hres hlbls hbrk hloc hwf.1 hdir.1 poly
+    obtain ⟨p2, h2⟩ := ih2 ctx brk hft hgl hres hlbls hbrk hloc hwf.2 hdir.2 p1
     exact ⟨p2, by simp [compileStmt, validateInstrs_append, h1, h2]⟩
   | ite c s1 s2 ih1 ih2 =>
-    intro ctx brk hft hgl hres hlbls hbrk hloc hwf poly
+    intro ctx brk hft hgl hres hlbls hbrk hloc hwf hdir poly
     simp only [stmtWf, Bool.and_eq_true] at hwf
+    simp only [stmtOnlyDirect, Bool.and_eq_true] at hdir
     let ctx' : ValidCtx := { ctx with labels := [] :: ctx.labels }
     have hlbls' : ∀ l ∈ ctx'.labels, l = [] := fun l hl => by
       rcases List.mem_cons.mp hl with rfl | htl; exact rfl; exact hlbls l htl
@@ -957,16 +1037,17 @@ private theorem validate_compileStmt {tab : L.Tab} {fnTree : L.NTree} {Lyt : Was
       | some d0 =>
         simp only [Option.map_some, Option.some.injEq] at hd; subst hd
         have := hbrk d0 rfl; simp [ctx']; omega
-    obtain ⟨p1, h1⟩ := ih1 ctx' (brk.map (· + 1)) hft hgl hres hlbls' hbrk' hloc hwf.1.2 false
-    obtain ⟨p2, h2⟩ := ih2 ctx' (brk.map (· + 1)) hft hgl hres hlbls' hbrk' hloc hwf.2 false
+    obtain ⟨p1, h1⟩ := ih1 ctx' (brk.map (· + 1)) hft hgl hres hlbls' hbrk' hloc hwf.1.2 hdir.1 false
+    obtain ⟨p2, h2⟩ := ih2 ctx' (brk.map (· + 1)) hft hgl hres hlbls' hbrk' hloc hwf.2 hdir.2 false
     refine ⟨poly, ?_⟩
     simp [compileStmt, validateInstrs_append,
       validate_compileCond hnb hnw hng c ctx hft hgl (fun y hy => hloc y (by omega)) hwf.1.1,
       validateInstrs_singleton, validateInstr, BlockType.results, ctx', h1, h2,
       StackState.push, StackState.pushAll, StackState.pop, StackState.popAll, StackState.popRev, StackState.checkEnd]
   | «while» c body ih =>
-    intro ctx brk hft hgl hres hlbls _ hloc hwf poly
+    intro ctx brk hft hgl hres hlbls _ hloc hwf hdir poly
     simp only [stmtWf, Bool.and_eq_true] at hwf
+    simp only [stmtOnlyDirect] at hdir
     let ctxB : ValidCtx := { ctx with labels := [] :: ctx.labels }
     let ctxL : ValidCtx := { ctxB with labels := [] :: ctxB.labels }
     have hlblsL : ∀ l ∈ ctxL.labels, l = [] := fun l hl => by
@@ -975,7 +1056,7 @@ private theorem validate_compileStmt {tab : L.Tab} {fnTree : L.NTree} {Lyt : Was
       · rcases List.mem_cons.mp h1 with rfl | h2; rfl; exact hlbls l h2
     have hbrkL : ∀ d, some 1 = some d → d < ctxL.labels.length := fun d hd => by
       cases hd; simp [ctxL, ctxB]
-    obtain ⟨pB, hB⟩ := ih ctxL (some 1) hft hgl hres hlblsL hbrkL hloc hwf.2 false
+    obtain ⟨pB, hB⟩ := ih ctxL (some 1) hft hgl hres hlblsL hbrkL hloc hwf.2 hdir false
     have hLoopBody :
         validateInstrs ctxL
           (compileCond tab Lyt c ++ [.i32_eqz, .br_if 1] ++
@@ -999,7 +1080,7 @@ private theorem validate_compileStmt {tab : L.Tab} {fnTree : L.NTree} {Lyt : Was
     simp [compileStmt, validateInstrs, validateInstr, BlockType.results, hLoopBody,
       StackState.pushAll, StackState.popAll, StackState.popRev, StackState.checkEnd]
   | brk =>
-    intro ctx brk _ hgl hres hlbls hbrk _ _ poly
+    intro ctx brk _ hgl hres hlbls hbrk _ _ _ poly
     cases hbd : brk with
     | some d =>
       have hd := hbrk d hbd
@@ -1011,7 +1092,7 @@ private theorem validate_compileStmt {tab : L.Tab} {fnTree : L.NTree} {Lyt : Was
       simp [compileStmt, validateInstrs_append, validate_zeroResFrom hgl,
         validateInstrs_singleton, validateInstr, hres, StackState.popAll, StackState.popRev]
   | ret es =>
-    intro ctx brk hft hgl hres _ _ hloc hwf poly
+    intro ctx brk hft hgl hres _ _ hloc hwf _ poly
     simp only [stmtWf, Bool.and_eq_true, decide_eq_true_eq] at hwf
     have hle : es.length ≤ Lyt.nres := by omega
     have hmin : min es.length Lyt.nres = es.length := Nat.min_eq_left hle
@@ -1026,25 +1107,26 @@ private theorem validate_compileStmt {tab : L.Tab} {fnTree : L.NTree} {Lyt : Was
     rw [validate_zeroResFrom hgl es.length]
     simp [validateInstrs, validateInstr, hres, StackState.popAll, StackState.popRev]
   | abort e =>
-    intro ctx brk hft hgl hres _ _ hloc hwf poly
+    intro ctx brk hft hgl hres _ _ hloc hwf _ poly
     refine ⟨true, ?_⟩
     simp [compileStmt, validateInstrs_append,
       validate_compileExpr hft hgl hnb hnw hng (fun y hy => hloc y (by omega)) e hwf,
       validateInstrs, validateInstr, hgl, hres, hgErr, hgStat,
       StackState.push, StackState.pop, StackState.popAll, StackState.popRev]
   | call xs f args =>
-    intro ctx brk hft hgl hres _ _ hloc hwf poly
+    intro ctx brk hft hgl hres _ _ hloc hwf hdir poly
     simp only [stmtWf, Bool.and_eq_true] at hwf
     cases hfind : fnTree.find (L.nameCode f) with
     | none => simp [hfind] at hwf
     | some idx =>
+      simp only [stmtOnlyDirect, hfind, decide_eq_true_eq] at hdir
       simp only [hfind, beq_iff_eq] at hwf
       obtain ⟨fd, hget, _, _⟩ := fnTree_find_spec htree hfind
       have harity : fd.nparams = args.length := by
         have hpa := hwf.2
         rw [progParamArity_getElem?, hget] at hpa
         exact Option.some.inj hpa
-      have hfnTy := hft.fnOfL idx f fd hget
+      have hfnTy := hft.fnOfL_direct idx f fd hget hdir
       rw [harity] at hfnTy
       refine ⟨poly, ?_⟩
       simp only [compileStmt, hfind]
@@ -1069,7 +1151,7 @@ private theorem validate_compileStmt {tab : L.Tab} {fnTree : L.NTree} {Lyt : Was
       rw [hmid]; dsimp only []
       exact validate_popCallRes hgl (fun y hy => hloc y (by omega)) xs 0 hwf.1.1.2 { vals := [], poly := poly }
   | copy64 d di s si n =>
-    intro ctx brk hft hgl _ _ _ hloc hwf poly
+    intro ctx brk hft hgl _ _ _ hloc hwf _ poly
     simp only [stmtWf, Bool.and_eq_true] at hwf
     have hs0 : ctx.locals[nloc]? = some .i64 := hloc nloc (by omega)
     have hs1 : ctx.locals[nloc + 1]? = some .i64 := hloc (nloc + 1) (by omega)
@@ -1120,7 +1202,7 @@ private theorem validate_compileStmt {tab : L.Tab} {fnTree : L.NTree} {Lyt : Was
     simp [validateInstrs, validateInstr, hs4, hs5, BlockType.results, hloopTail,
       StackState.push, StackState.pushAll, StackState.pop, StackState.popAll, StackState.popRev, StackState.checkEnd]
   | copy8w d di s si n =>
-    intro ctx brk hft hgl _ _ _ hloc hwf poly
+    intro ctx brk hft hgl _ _ _ hloc hwf _ poly
     simp only [stmtWf, Bool.and_eq_true] at hwf
     have hs0 : ctx.locals[nloc]? = some .i64 := hloc nloc (by omega)
     have hs1 : ctx.locals[nloc + 1]? = some .i64 := hloc (nloc + 1) (by omega)
@@ -1169,7 +1251,7 @@ private theorem validate_compileStmt {tab : L.Tab} {fnTree : L.NTree} {Lyt : Was
     simp [validateInstrs, validateInstr, hs3, hs4, BlockType.results, hloopTail,
       StackState.push, StackState.pushAll, StackState.pop, StackState.popAll, StackState.popRev, StackState.checkEnd]
   | scan8 x s i e c =>
-    intro ctx brk hft hgl _ _ _ hloc hwf poly
+    intro ctx brk hft hgl _ _ _ hloc hwf _ poly
     simp only [stmtWf, Bool.and_eq_true, decide_eq_true_eq] at hwf
     have hs0 : ctx.locals[nloc]? = some .i64 := hloc nloc (by omega)
     have hs1 : ctx.locals[nloc + 1]? = some .i64 := hloc (nloc + 1) (by omega)
@@ -1207,39 +1289,487 @@ private theorem validate_compileStmt {tab : L.Tab} {fnTree : L.NTree} {Lyt : Was
       BlockType.results, hloopTail,
       StackState.push, StackState.pushAll, StackState.pop, StackState.popAll, StackState.popRev, StackState.checkEnd]
 
-private theorem validate_compileProgFns {tab : L.Tab} {fnTree : L.NTree} {p : L.Prog} {cfg : DriverConfig}
-    {checkIdx : Nat} {funcTypes : Array FuncType}
-    (hp : ProgWasmWf tab fnTree p)
-    (hft : ModCtxWf tab (driverLayout tab p cfg) p checkIdx funcTypes) :
+private def CfgBlockValWf (tab : L.Tab) (fnTree : L.NTree) (p : L.Prog)
+    (directRank : Array Nat) (nloc : Nat) : CfgBlock → Prop
+  | .atom s _ _ =>
+    stmtWf tab fnTree (progParamArity p) nloc s = true ∧ stmtOnlyDirect fnTree directRank s = true
+  | .branch c _ _ => condWf tab nloc c = true
+  | .whileTick _ => True
+  | .call _ _ args _ => args.all (exprWf tab nloc) = true ∧ args.length < 2 ^ 32
+  | .recv xs _ => xs.length ≤ tab.nres ∧ xs.all (fun x => decide (x < nloc)) = true
+  | .exit => True
+
+private theorem lowerStmtToCfg_blocks_valWf {tab : L.Tab} {fnTree : L.NTree} {p : L.Prog}
+    (hp : ProgWasmWf tab fnTree p) (directRank : Array Nat) (nloc : Nat) :
+    ∀ (s : L.Stmt) (nextPC : Nat) (brkPC : Option Nat) (blocks : Array CfgBlock),
+      (∀ b ∈ blocks.toList, CfgBlockValWf tab fnTree p directRank nloc b) →
+      stmtWf tab fnTree (progParamArity p) nloc s = true →
+      ∀ b ∈ (lowerStmtToCfg fnTree (progNLocals p) directRank nextPC brkPC s blocks).2.toList,
+        CfgBlockValWf tab fnTree p directRank nloc b := by
+  have hpush : ∀ (bs : Array CfgBlock) (blk : CfgBlock),
+      (∀ b ∈ bs.toList, CfgBlockValWf tab fnTree p directRank nloc b) →
+      CfgBlockValWf tab fnTree p directRank nloc blk →
+      ∀ b ∈ (bs.push blk).toList, CfgBlockValWf tab fnTree p directRank nloc b := by
+    intro bs blk hbs hblk b hb
+    simp only [Array.toList_push, List.mem_append, List.mem_singleton] at hb
+    rcases hb with h1 | rfl
+    · exact hbs b h1
+    · exact hblk
+  intro s
+  induction s with
+  | seq s1 s2 ih1 ih2 =>
+    intro nextPC brkPC blocks hbs hwf
+    unfold lowerStmtToCfg
+    by_cases hdir : stmtOnlyDirect fnTree directRank (.seq s1 s2) = true
+    · simp only [hdir, ↓reduceIte]; exact hpush blocks _ hbs ⟨hwf, hdir⟩
+    · simp only [hdir, Bool.false_eq_true, ↓reduceIte]
+      simp only [stmtWf, Bool.and_eq_true] at hwf
+      exact ih1 _ brkPC _ (ih2 nextPC brkPC blocks hbs hwf.2) hwf.1
+  | ite c s1 s2 ih1 ih2 =>
+    intro nextPC brkPC blocks hbs hwf
+    unfold lowerStmtToCfg
+    by_cases hdir : stmtOnlyDirect fnTree directRank (.ite c s1 s2) = true
+    · simp only [hdir, ↓reduceIte]; exact hpush blocks _ hbs ⟨hwf, hdir⟩
+    · simp only [hdir, Bool.false_eq_true, ↓reduceIte]
+      simp only [stmtWf, Bool.and_eq_true] at hwf
+      exact hpush _ _ (ih2 nextPC brkPC _ (ih1 nextPC brkPC blocks hbs hwf.1.2) hwf.2) hwf.1.1
+  | «while» c body ih =>
+    intro nextPC brkPC blocks hbs hwf
+    unfold lowerStmtToCfg
+    by_cases hdir : stmtOnlyDirect fnTree directRank (.while c body) = true
+    · simp only [hdir, ↓reduceIte]; exact hpush blocks _ hbs ⟨hwf, hdir⟩
+    · simp only [hdir, Bool.false_eq_true, ↓reduceIte]
+      simp only [stmtWf, Bool.and_eq_true] at hwf
+      have hbs0 : ∀ b ∈ (blocks.push .exit).toList, CfgBlockValWf tab fnTree p directRank nloc b :=
+        hpush blocks .exit hbs trivial
+      have hbs1 : ∀ b ∈ ((blocks.push .exit).push (.whileTick blocks.size)).toList,
+          CfgBlockValWf tab fnTree p directRank nloc b :=
+        hpush (blocks.push .exit) (.whileTick blocks.size) hbs0 trivial
+      have hbs2 := ih (blocks.push .exit).size (some nextPC)
+        ((blocks.push .exit).push (.whileTick blocks.size)) hbs1 hwf.2
+      intro b hb
+      obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem hb
+      rw [Array.getElem_toList] at *
+      have hi' : i < (lowerStmtToCfg fnTree (progNLocals p) directRank (blocks.push .exit).size (some nextPC) body
+          ((blocks.push .exit).push (.whileTick blocks.size))).2.size := by simpa using hi
+      by_cases heq : i = blocks.size
+      · subst heq
+        simp only [Array.setIfInBounds, hi', ↓reduceDIte, Array.getElem_set_self]
+        exact hwf.1
+      · simp only [Array.setIfInBounds]
+        split
+        · rw [Array.getElem_set_ne _ hi' (Ne.symm heq)]
+          exact hbs2 _ (Array.mem_toList_iff.mpr (Array.getElem_mem hi'))
+        · exact hbs2 _ (Array.mem_toList_iff.mpr (Array.getElem_mem hi'))
+  | call xs f args =>
+    intro nextPC brkPC blocks hbs hwf
+    unfold lowerStmtToCfg
+    by_cases hdir : stmtOnlyDirect fnTree directRank (.call xs f args) = true
+    · simp only [hdir, ↓reduceIte]; exact hpush blocks _ hbs ⟨hwf, hdir⟩
+    · simp only [hdir, Bool.false_eq_true, ↓reduceIte]
+      simp only [stmtWf, Bool.and_eq_true, decide_eq_true_eq] at hwf
+      cases hf : fnTree.find (L.nameCode f) with
+      | none => rw [hf] at hwf; cases hwf.2
+      | some idx =>
+        obtain ⟨fd, hget, _, hmemP⟩ := fnTree_find_spec hp.treeEq hf
+        have har : (progParamArity p)[idx]? = some fd.nparams := by simp [progParamArity, hget]
+        have hlen : args.length = fd.nparams := by
+          have h2 := hwf.2
+          simp only [hf, har, beq_iff_eq, Option.some.injEq] at h2; exact h2.symm
+        have hmp := progMaxParams_ge_mem hmemP
+        have hmpLt := hp.maxParamsLt
+        have hbs1 : ∀ b ∈ (blocks.push (.recv xs nextPC)).toList, CfgBlockValWf tab fnTree p directRank nloc b :=
+          hpush blocks (.recv xs nextPC) hbs ⟨hwf.1.1.1, hwf.1.1.2⟩
+        exact hpush (blocks.push (.recv xs nextPC))
+          (.call idx ((progNLocals p).getD idx 0) args blocks.size) hbs1 ⟨hwf.1.2, by omega⟩
+  | skip | set _ _ | st8 _ _ _ | st64 _ _ _ | st64t _ _ _ _ | st32t _ _ _ _
+  | gset _ _ | brk | ret _ | abort _ | copy64 _ _ _ _ _ | copy8w _ _ _ _ _ | scan8 _ _ _ _ _ =>
+    intro nextPC brkPC blocks hbs hwf
+    unfold lowerStmtToCfg
+    simp only [stmtOnlyDirect, ↓reduceIte]
+    exact hpush blocks _ hbs ⟨hwf, rfl⟩
+
+private theorem validate_emitLoadLocals {Lyt : WasmLayout} {ctx : ValidCtx}
+    (hmems : ctx.mems = Lyt.memSection.toArray) (hgl : ctx.globals = Lyt.globalSection.toArray)
+    {fpBytesLoc count : Nat} (hcntLt : count < 2 ^ 32)
+    (hfp : ctx.locals[fpBytesLoc]? = some .i64) (hloc : ∀ k < count, ctx.locals[k]? = some .i64)
+    (s : StackState) :
+    validateInstrs ctx (emitLoadLocals Lyt fpBytesLoc count) s = some s := by
+  have hgFP := globalSection_get_i64 Lyt (idx := Lyt.gFP) (by simp [WasmLayout.gFP, WasmLayout.gSolLen])
+    (by simp [WasmLayout.gFP, WasmLayout.totalGlobals])
+  have hmemStack : Lyt.memStack < Lyt.totalMems := by simp [WasmLayout.memStack, WasmLayout.totalMems]
+  unfold emitLoadLocals; split
+  · rfl
+  · rw [validateInstrs_append]
+    have hpre : validateInstrs ctx [.global_get Lyt.gFP, .i64_const 3, .i64_shl, .local_set fpBytesLoc] s = some s := by
+      simp [validateInstrs, validateInstr, hgl, hgFP, hfp, StackState.push, StackState.pop]
+    rw [hpre]; dsimp only []
+    suffices ∀ n ≤ count,
+        validateInstrs ctx ((List.range n).flatMap fun k =>
+          [.local_get fpBytesLoc, .i64_load { align := 3, memIdx := Lyt.memStack, offset := 8 * (3 + k) },
+           .local_set k]) s = some s from this count (Nat.le_refl _)
+    intro n; induction n with
+    | zero => intro _; rfl
+    | succ n ih =>
+      intro hle
+      rw [List.range_succ, List.flatMap_append, validateInstrs_append, ih (by omega)]; dsimp only []
+      have hm := validateMemArg_mem64_off hmems (maxAlign := 3) (al := 3) (off := 8 * (3 + n))
+        hmemStack (by decide) (by omega)
+      simp [validateInstrs, validateInstr, hfp, hm, hloc n (by omega), StackState.push, StackState.pop]
+
+private theorem validate_emitSpillLocals {Lyt : WasmLayout} {ctx : ValidCtx}
+    (hmems : ctx.mems = Lyt.memSection.toArray) (hgl : ctx.globals = Lyt.globalSection.toArray)
+    {fpBytesLoc count : Nat} (hcntLt : count < 2 ^ 32)
+    (hfp : ctx.locals[fpBytesLoc]? = some .i64) (hloc : ∀ k < count, ctx.locals[k]? = some .i64)
+    (s : StackState) :
+    validateInstrs ctx (emitSpillLocals Lyt fpBytesLoc count) s = some s := by
+  have hgFP := globalSection_get_i64 Lyt (idx := Lyt.gFP) (by simp [WasmLayout.gFP, WasmLayout.gSolLen])
+    (by simp [WasmLayout.gFP, WasmLayout.totalGlobals])
+  have hmemStack : Lyt.memStack < Lyt.totalMems := by simp [WasmLayout.memStack, WasmLayout.totalMems]
+  unfold emitSpillLocals; split
+  · rfl
+  · rw [validateInstrs_append]
+    have hpre : validateInstrs ctx [.global_get Lyt.gFP, .i64_const 3, .i64_shl, .local_set fpBytesLoc] s = some s := by
+      simp [validateInstrs, validateInstr, hgl, hgFP, hfp, StackState.push, StackState.pop]
+    rw [hpre]; dsimp only []
+    suffices ∀ n ≤ count,
+        validateInstrs ctx ((List.range n).flatMap fun k =>
+          [.local_get fpBytesLoc, .local_get k,
+           .i64_store { align := 3, memIdx := Lyt.memStack, offset := 8 * (3 + k) }]) s = some s from
+      this count (Nat.le_refl _)
+    intro n; induction n with
+    | zero => intro _; rfl
+    | succ n ih =>
+      intro hle
+      rw [List.range_succ, List.flatMap_append, validateInstrs_append, ih (by omega)]; dsimp only []
+      have hm := validateMemArg_mem64_off hmems (maxAlign := 3) (al := 3) (off := 8 * (3 + n))
+        hmemStack (by decide) (by omega)
+      simp [validateInstrs, validateInstr, hfp, hm, hloc n (by omega), StackState.push, StackState.pop]
+
+private theorem validate_compileCfgBlock {tab : L.Tab} {fnTree : L.NTree} {Lyt : WasmLayout}
+    {p : L.Prog} {directRank : Array Nat}
+    (htree : fnIdxTree p = some fnTree)
+    (hnb : Lyt.nb = tab.nb) (hnw : Lyt.nw = tab.nw) (hng : Lyt.ng = tab.ng) (hnres : Lyt.nres = tab.nres)
+    {selfIdx nloc depth : Nat} {ctx : ValidCtx}
+    (hft : ModCtxWf tab Lyt p directRank ctx.funcTypes)
+    (hmems : ctx.mems = Lyt.memSection.toArray)
+    (hgl : ctx.globals = Lyt.globalSection.toArray)
+    (hres : ctx.results = [])
+    (hlbls : ∀ l ∈ ctx.labels, l = [])
+    (hdepth : depth + 1 < ctx.labels.length)
+    (hloc : ∀ x < nloc + 7, ctx.locals[x]? = some .i64)
+    (blk : CfgBlock) (hblk : CfgBlockValWf tab fnTree p directRank nloc blk) (poly : Bool) :
+    ∃ poly', validateInstrs ctx (compileCfgBlock tab Lyt fnTree selfIdx nloc depth blk) { vals := [], poly := poly } =
+      some { vals := [], poly := poly' } := by
+  have hgStat := globalSection_get_0 Lyt
+  have hgFuel := globalSection_get_i64 Lyt (idx := Lyt.gFuel) (by simp [WasmLayout.gFuel])
+    (by simp [WasmLayout.gFuel, WasmLayout.totalGlobals, WasmLayout.gSolLen])
+  have hgFP := globalSection_get_i64 Lyt (idx := Lyt.gFP) (by simp [WasmLayout.gFP, WasmLayout.gSolLen])
+    (by simp [WasmLayout.gFP, WasmLayout.totalGlobals])
+  have hgSP := globalSection_get_i64 Lyt (idx := Lyt.gSP) (by simp [WasmLayout.gSP, WasmLayout.gSolLen])
+    (by simp [WasmLayout.gSP, WasmLayout.totalGlobals])
+  have hgCurFn := globalSection_get_i64 Lyt (idx := Lyt.gCurFn) (by simp [WasmLayout.gCurFn, WasmLayout.gSolLen])
+    (by simp [WasmLayout.gCurFn, WasmLayout.totalGlobals])
+  have hgCurPC := globalSection_get_i64 Lyt (idx := Lyt.gCurPC) (by simp [WasmLayout.gCurPC, WasmLayout.gSolLen])
+    (by simp [WasmLayout.gCurPC, WasmLayout.totalGlobals])
+  have hgAction := globalSection_get_i64 Lyt (idx := Lyt.gAction) (by simp [WasmLayout.gAction, WasmLayout.gSolLen])
+    (by simp [WasmLayout.gAction, WasmLayout.totalGlobals])
+  have hmemStack : Lyt.memStack < Lyt.totalMems := by simp [WasmLayout.memStack, WasmLayout.totalMems]
+  have hpcLoc : ctx.locals[nloc + 6]? = some .i64 := hloc (nloc + 6) (by omega)
+  cases blk with
+  | atom s nextPC brkPC =>
+    obtain ⟨hsw, hdir⟩ := hblk
+    cases brkPC with
+    | none =>
+      obtain ⟨p1, h1⟩ := validate_compileStmt htree hnb hnw hng hnres s ctx none hft hgl hres hlbls
+        (fun _ h => nomatch h) (fun y hy => hloc y (by omega)) hsw hdir poly
+      refine ⟨p1, ?_⟩
+      simp [compileCfgBlock, validateInstrs_append, h1, validateInstrs, validateInstr, hpcLoc,
+        StackState.push, StackState.pop]
+    | some bpc =>
+      let ctx1 : ValidCtx := { ctx with labels := [] :: ctx.labels }
+      let ctx2 : ValidCtx := { ctx1 with labels := [] :: ctx1.labels }
+      have hlbls2 : ∀ l ∈ ctx2.labels, l = [] := fun l hl => by
+        rcases List.mem_cons.mp hl with rfl | h1
+        · rfl
+        · rcases List.mem_cons.mp h1 with rfl | h2; rfl; exact hlbls l h2
+      obtain ⟨p1, h1⟩ := validate_compileStmt htree hnb hnw hng hnres s ctx2 (some 0) hft hgl hres hlbls2
+        (fun d hd => by cases hd; simp [ctx2, ctx1]) (fun y hy => hloc y (by omega)) hsw hdir false
+      have hinner : validateInstrs ctx2
+          (compileStmt tab Lyt fnTree nloc (some 0) s ++
+            [.i64_const (UInt64.ofNat nextPC), .local_set (nloc + 6), .br 1])
+          { vals := [], poly := false } = some { vals := [], poly := true } := by
+        rw [validateInstrs_append, h1]; dsimp only []
+        simp [validateInstrs, validateInstr, ctx2, ctx1, hpcLoc,
+          StackState.push, StackState.pop, StackState.popAll, StackState.popRev]
+      dsimp only [ctx2, ctx1] at hinner
+      refine ⟨poly, ?_⟩
+      simp [compileCfgBlock, validateInstrs, validateInstr, BlockType.results, hinner, hpcLoc,
+        StackState.push, StackState.pushAll, StackState.pop, StackState.popAll, StackState.popRev, StackState.checkEnd]
+  | branch c thenPC elsePC =>
+    refine ⟨poly, ?_⟩
+    simp [compileCfgBlock, validateInstrs_append,
+      validate_compileCond hnb hnw hng c ctx hft hgl (fun y hy => hloc y (by omega)) hblk,
+      validateInstrs, validateInstr, hpcLoc, BlockType.results,
+      StackState.push, StackState.pushAll, StackState.pop, StackState.popAll, StackState.popRev, StackState.checkEnd]
+  | whileTick hdrPC =>
+    refine ⟨poly, ?_⟩
+    simp [compileCfgBlock, validateInstrs, validateInstr, hgl, hres, hgFuel, hgStat, hpcLoc, BlockType.results,
+      StackState.push, StackState.pushAll, StackState.pop, StackState.popAll, StackState.popRev, StackState.checkEnd]
+  | call calleeIdx calleeNLocals args retPC =>
+    obtain ⟨hargsWf, hargsLen⟩ := hblk
+    have hpre : validateInstrs ctx
+        [.global_get Lyt.gSP, .i64_const (UInt64.ofNat (3 + calleeNLocals)), .i64_add,
+         .call Lyt.fnStackGrow, .global_get Lyt.gStatus, .if_ .empty [.ret] []]
+        { vals := [], poly := poly } = some { vals := [], poly := poly } := by
+      simp [validateInstrs, validateInstr, hgl, hres, hgSP, hgStat, hft.fnStackGrow, BlockType.results,
+        StackState.push, StackState.pushAll, StackState.pop, StackState.popAll, StackState.popRev, StackState.checkEnd]
+    have hargsVal : ∀ (es : List L.Expr) (k0 : Nat) (s : StackState),
+        es.all (exprWf tab nloc) = true → k0 + es.length < 2 ^ 32 →
+        validateInstrs ctx ((es.zipIdx k0).flatMap fun (e, k) =>
+          [.global_get Lyt.gSP, .i64_const 3, .i64_shl] ++ compileExpr tab Lyt e ++
+          [.i64_store { align := 3, memIdx := Lyt.memStack, offset := 8 * (3 + k) }]) s = some s := by
+      intro es; induction es with
+      | nil => intro _ _ _ _; rfl
+      | cons e es ih =>
+        intro k0 s hwf hkLt
+        simp only [List.all_cons, Bool.and_eq_true] at hwf
+        rw [List.zipIdx_cons, List.flatMap_cons, validateInstrs_append, validateInstrs_append, validateInstrs_append]
+        have hm := validateMemArg_mem64_off hmems (maxAlign := 3) (al := 3) (off := 8 * (3 + k0))
+          hmemStack (by decide) (by simp at hkLt; omega)
+        have hstep1 : validateInstrs ctx [.global_get Lyt.gSP, .i64_const 3, .i64_shl] s = some (s.push .i64) := by
+          simp [validateInstrs, validateInstr, hgl, hgSP, StackState.push, StackState.pop]
+        rw [hstep1]; dsimp only []
+        rw [validate_compileExpr hft hgl hnb hnw hng (fun y hy => hloc y (by omega)) e hwf.1]; dsimp only []
+        have hstep3 : validateInstrs ctx [.i64_store { align := 3, memIdx := Lyt.memStack, offset := 8 * (3 + k0) }]
+            ((s.push .i64).push .i64) = some s := by
+          simp [validateInstrs, validateInstr, hm, StackState.push, StackState.pop]
+        rw [hstep3]; dsimp only []
+        exact ih (k0 + 1) s hwf.2 (by simp at hkLt; omega)
+    have hlblD : ctx.labels[depth + 1]? = some [] := by
+      rw [List.getElem?_eq_getElem hdepth, hlbls _ (List.getElem_mem hdepth)]
+    have hm0 := validateMemArg_mem64_off hmems (maxAlign := 3) (al := 3) (off := 0) hmemStack (by decide) (by decide)
+    have hm8 := validateMemArg_mem64_off hmems (maxAlign := 3) (al := 3) (off := 8) hmemStack (by decide) (by decide)
+    have hm16 := validateMemArg_mem64_off hmems (maxAlign := 3) (al := 3) (off := 16) hmemStack (by decide) (by decide)
+    have hsbLoc : ctx.locals[nloc]? = some .i64 := hloc nloc (by omega)
+    refine ⟨true, ?_⟩
+    simp only [compileCfgBlock]
+    rw [validateInstrs_append, validateInstrs_append, hpre]; dsimp only []
+    rw [hargsVal args 0 _ hargsWf (by omega)]; dsimp only []
+    simp [validateInstrs, validateInstr, hgl, hres, hgFuel, hgStat, hgSP, hgFP, hgCurFn, hgCurPC, hgAction,
+      hsbLoc, hm0, hm8, hm16, hlblD, BlockType.results,
+      StackState.push, StackState.pushAll, StackState.pop, StackState.popAll, StackState.popRev, StackState.checkEnd]
+  | recv xs nextPC =>
+    refine ⟨poly, ?_⟩
+    simp only [compileCfgBlock]
+    rw [validateInstrs_append, validate_popCallRes hgl (fun y hy => hloc y (by omega)) xs 0 hblk.2]
+    dsimp only []
+    simp [validateInstrs, validateInstr, hpcLoc, StackState.push, StackState.pop]
+  | exit =>
+    refine ⟨true, ?_⟩
+    simp [compileCfgBlock, validateInstrs_append, validate_zeroResFrom hgl,
+      validateInstrs_singleton, validateInstr, hres, StackState.popAll, StackState.popRev]
+
+private theorem validate_compileCfgDispatch {tab : L.Tab} {fnTree : L.NTree} {Lyt : WasmLayout}
+    {p : L.Prog} {directRank : Array Nat}
+    (htree : fnIdxTree p = some fnTree)
+    (hnb : Lyt.nb = tab.nb) (hnw : Lyt.nw = tab.nw) (hng : Lyt.ng = tab.ng) (hnres : Lyt.nres = tab.nres)
+    {selfIdx nloc : Nat} (blocks : Array CfgBlock)
+    (hblocks : ∀ b ∈ blocks.toList, CfgBlockValWf tab fnTree p directRank nloc b) :
+    ∀ (span lo hi depth : Nat) (ctx : ValidCtx),
+      hi - lo = span →
+      ModCtxWf tab Lyt p directRank ctx.funcTypes →
+      ctx.mems = Lyt.memSection.toArray →
+      ctx.globals = Lyt.globalSection.toArray →
+      ctx.results = [] →
+      (∀ l ∈ ctx.labels, l = []) →
+      depth + 1 < ctx.labels.length →
+      (∀ x < nloc + 7, ctx.locals[x]? = some .i64) →
+      ∀ (poly : Bool),
+        ∃ poly', validateInstrs ctx (compileCfgDispatch tab Lyt fnTree selfIdx nloc blocks lo hi depth)
+          { vals := [], poly := poly } = some { vals := [], poly := poly' } := by
+  intro span
+  induction span using Nat.strongRecOn with
+  | ind span ih =>
+    intro lo hi depth ctx hspan hft hmems hgl hres hlbls hdepth hloc poly
+    unfold compileCfgDispatch
+    by_cases h1 : hi - lo ≤ 1
+    · simp only [h1, ↓reduceDIte]
+      cases hget : blocks[lo]? with
+      | none => exact ⟨true, by simp [validateInstrs, validateInstr]⟩
+      | some blk =>
+        have hmem : blk ∈ blocks.toList := by
+          obtain ⟨hlt, heq⟩ := Array.getElem?_eq_some_iff.mp hget
+          rw [← heq]; exact Array.mem_toList_iff.mpr (Array.getElem_mem hlt)
+        exact validate_compileCfgBlock htree hnb hnw hng hnres hft hmems hgl hres hlbls hdepth hloc blk
+          (hblocks blk hmem) poly
+    · simp only [h1, ↓reduceDIte]
+      let mid := lo + (hi - lo) / 2
+      let ctx' : ValidCtx := { ctx with labels := [] :: ctx.labels }
+      have hlbls' : ∀ l ∈ ctx'.labels, l = [] := fun l hl => by
+        rcases List.mem_cons.mp hl with rfl | htl; exact rfl; exact hlbls l htl
+      have hdepth' : depth + 1 + 1 < ctx'.labels.length := by simp [ctx']; omega
+      obtain ⟨p1, hthn⟩ := ih (mid - lo) (by omega) lo mid (depth + 1) ctx' rfl hft hmems hgl hres hlbls' hdepth' hloc false
+      obtain ⟨p2, hels⟩ := ih (hi - mid) (by omega) mid hi (depth + 1) ctx' rfl hft hmems hgl hres hlbls' hdepth' hloc false
+      dsimp only [ctx', mid] at hthn hels
+      refine ⟨poly, ?_⟩
+      simp [validateInstrs, validateInstr, hloc (nloc + 6) (by omega), BlockType.results, hthn, hels,
+        StackState.push, StackState.pushAll, StackState.pop, StackState.popAll, StackState.popRev, StackState.checkEnd]
+
+private theorem validate_compileProgFnsIter {tab : L.Tab} {fnTree : L.NTree} {p : L.Prog} {cfg : DriverConfig}
+    {funcTypes : Array FuncType}
+    (hp : ProgWasmWf tab fnTree p) (hcfg : DriverCfgWf tab fnTree p cfg)
+    (hft : ModCtxWf tab (driverLayout tab p cfg) p cfg.directRank funcTypes) :
     let Lyt := driverLayout tab p cfg
-    ∀ f ∈ compileProgFns tab Lyt fnTree p,
-      validateFunc Lyt.typeSection.toArray funcTypes Lyt.memSection.toArray Lyt.globalSection.toArray f = true := by
+    ∀ f ∈ compileProgFnsIter tab Lyt fnTree (progNLocals p) cfg.directRank p,
+      validateFunc Lyt.typeSection.toArray funcTypes Lyt.tableSection.toArray
+        Lyt.memSection.toArray Lyt.globalSection.toArray f = true := by
   intro Lyt f hf
-  simp only [compileProgFns, List.mem_map] at hf
-  obtain ⟨⟨name, fd⟩, hmem, rfl⟩ := hf
-  have hwf := hp.allFns name fd hmem
+  obtain ⟨idx, hidx, hgetF⟩ := List.getElem_of_mem hf
+  have hltP : idx < p.length := by
+    have := compileProgFnsIter_length tab Lyt fnTree (progNLocals p) cfg.directRank p; omega
+  have hgetP : p[idx]? = some p[idx] := List.getElem?_eq_getElem hltP
+  have hgetIter := compileProgFnsIter_getElem? tab Lyt fnTree (progNLocals p) cfg.directRank p idx
+  rw [List.getElem?_eq_getElem hidx, hgetP] at hgetIter
+  simp only [Option.map_some, Option.some.injEq] at hgetIter
+  have hfEq : f = compileOneFn tab Lyt fnTree (progNLocals p) cfg.directRank idx p[idx].2 := by
+    rw [← hgetF, hgetIter]
+  let name := p[idx].1
+  let fd := p[idx].2
+  have hmemP : (name, fd) ∈ p := List.getElem_mem hltP
+  have hwf := hp.allFns name fd hmemP
   simp only [fnWf, Bool.and_eq_true, decide_eq_true_eq] at hwf
-  have hnpLe : fd.nparams ≤ Lyt.maxParams := progMaxParams_ge_mem hmem
-  have hty := typeSection_get_void Lyt (k := fd.nparams) hnpLe
-  have hlocEq : (List.replicate fd.nparams ValType.i64 ++ (compileFn tab Lyt fnTree fd).flatLocals) =
-      List.replicate (fd.nlocals + 6) ValType.i64 := by
-    simp only [compileFn, Func.flatLocals, List.flatMap_cons, List.flatMap_nil, List.append_nil]
-    rw [replicate_add_eq]
-    congr 1; omega
-  have hloc : ∀ x < fd.nlocals + 6,
-      (List.replicate fd.nparams ValType.i64 ++ (compileFn tab Lyt fnTree fd).flatLocals).toArray[x]? = some .i64 := by
-    intro x hx; rw [hlocEq]; exact locals_replicate_i64 hx
-  simp only [validateFunc, compileFn, List.getElem?_toArray, hty]
-  rw [validateInstrs_append]
-  obtain ⟨p', hstmt⟩ := validate_compileStmt hp.treeEq rfl rfl rfl rfl fd.body
-    { funcTypes := funcTypes, mems := Lyt.memSection.toArray, globals := Lyt.globalSection.toArray,
-      locals := (List.replicate fd.nparams ValType.i64 ++ (compileFn tab Lyt fnTree fd).flatLocals).toArray,
+  have hnlLt : fd.nlocals < 2 ^ 32 := by have := hwf.1.2; simp only [capWords] at this; omega
+  have hnpLe : fd.nparams ≤ Lyt.maxParams := progMaxParams_ge_mem hmemP
+  have hrkAll := hcfg.rankWf
+  simp only [directRankWf, List.all_eq_true] at hrkAll
+  have hrkIdx : fnDirectRankWf fnTree cfg.directRank maxDirectRank idx fd = true := by
+    have hmemZ : ((name, fd), idx) ∈ p.zipIdx := by
+      have hiZ : idx < p.zipIdx.length := by simp [hltP]
+      have hgZ : p.zipIdx[idx]'hiZ = ((name, fd), idx) := by simp [name, fd]
+      rw [← hgZ]; exact List.getElem_mem hiZ
+    exact hrkAll _ hmemZ
+  rw [hfEq]
+  change validateFunc Lyt.typeSection.toArray funcTypes Lyt.tableSection.toArray
+    Lyt.memSection.toArray Lyt.globalSection.toArray
+    (compileOneFn tab Lyt fnTree (progNLocals p) cfg.directRank idx fd) = true
+  unfold compileOneFn
+  by_cases hdir : 0 < cfg.directRank.getD idx 0
+  · simp only [hdir, ↓reduceIte]
+    have hdirBody : stmtOnlyDirect fnTree cfg.directRank fd.body = true := by
+      simp only [fnDirectRankWf, show (cfg.directRank.getD idx 0 == 0) = false from beq_false_of_ne (by omega),
+        Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true] at hrkIdx
+      exact stmtOnlyDirect_of_callsBelow fd.body hrkIdx.2
+    have hty := typeSection_get_void Lyt (k := fd.nparams) hnpLe
+    have hlocEq : (List.replicate fd.nparams ValType.i64 ++ (compileFn tab Lyt fnTree fd).flatLocals) =
+        List.replicate (fd.nlocals + 6) ValType.i64 := by
+      simp only [compileFn, Func.flatLocals, List.flatMap_cons, List.flatMap_nil, List.append_nil]
+      rw [replicate_add_eq]
+      congr 1; omega
+    have hloc : ∀ x < fd.nlocals + 6,
+        (List.replicate fd.nparams ValType.i64 ++ (compileFn tab Lyt fnTree fd).flatLocals).toArray[x]? = some .i64 := by
+      intro x hx; rw [hlocEq]; exact locals_replicate_i64 hx
+    simp only [validateFunc, compileFn, List.getElem?_toArray, hty]
+    rw [validateInstrs_append]
+    obtain ⟨p', hstmt⟩ := validate_compileStmt hp.treeEq rfl rfl rfl rfl fd.body
+      { types := Lyt.typeSection.toArray, funcTypes := funcTypes, tables := Lyt.tableSection.toArray,
+        mems := Lyt.memSection.toArray, globals := Lyt.globalSection.toArray,
+        locals := (List.replicate fd.nparams ValType.i64 ++ (compileFn tab Lyt fnTree fd).flatLocals).toArray,
+        results := [], labels := [[]] }
+      none hft rfl rfl (fun l hl => by simp at hl; exact hl) (fun _ h => nomatch h) hloc hwf.2 hdirBody false
+    dsimp only [compileFn] at hstmt
+    rw [hstmt]; dsimp only []
+    rw [validate_zeroResFrom rfl 0]
+    rfl
+  · simp only [hdir, ↓reduceIte]
+    have hty := typeSection_get_void Lyt (k := 0) (Nat.zero_le _)
+    have hlocArr : ([] ++ (compileCfgFn tab Lyt fnTree (progNLocals p) cfg.directRank idx fd).flatLocals) =
+        List.replicate (fd.nlocals + 7) ValType.i64 := by
+      simp [compileCfgFn, Func.flatLocals]
+    have hloc : ∀ x < fd.nlocals + 7,
+        (List.replicate (fd.nlocals + 7) ValType.i64).toArray[x]? = some .i64 :=
+      fun x hx => locals_replicate_i64 hx
+    let blocks := (lowerFnToCfg fnTree (progNLocals p) cfg.directRank fd).2
+    have hblksWf : ∀ b ∈ blocks.toList, CfgBlockValWf tab fnTree p cfg.directRank fd.nlocals b :=
+      lowerStmtToCfg_blocks_valWf hp cfg.directRank fd.nlocals fd.body 0 none #[.exit]
+        (fun b hb => by simp at hb; subst hb; trivial) hwf.2
+    have hgFP := globalSection_get_i64 Lyt (idx := Lyt.gFP) (by simp [WasmLayout.gFP, WasmLayout.gSolLen])
+      (by simp [WasmLayout.gFP, WasmLayout.totalGlobals])
+    have hgSP := globalSection_get_i64 Lyt (idx := Lyt.gSP) (by simp [WasmLayout.gSP, WasmLayout.gSolLen])
+      (by simp [WasmLayout.gSP, WasmLayout.totalGlobals])
+    have hgCurPC := globalSection_get_i64 Lyt (idx := Lyt.gCurPC) (by simp [WasmLayout.gCurPC, WasmLayout.gSolLen])
+      (by simp [WasmLayout.gCurPC, WasmLayout.totalGlobals])
+    let ctx0 : ValidCtx := {
+      types := Lyt.typeSection.toArray, funcTypes := funcTypes, tables := Lyt.tableSection.toArray,
+      mems := Lyt.memSection.toArray, globals := Lyt.globalSection.toArray,
+      locals := (List.replicate (fd.nlocals + 7) ValType.i64).toArray,
       results := [], labels := [[]] }
-    none hft rfl rfl (fun l hl => by simp at hl; exact hl) (fun _ h => nomatch h) hloc hwf.2 false
-  dsimp only [compileFn] at hstmt
-  rw [hstmt]; dsimp only []
-  rw [validate_zeroResFrom rfl 0]
-  rfl
+    let ctxB : ValidCtx := { ctx0 with labels := [] :: ctx0.labels }
+    let ctxL : ValidCtx := { ctxB with labels := [] :: ctxB.labels }
+    have hthn : validateInstrs ctxB
+        (emitLoadLocals Lyt fd.nlocals fd.nparams ++
+          [.i64_const (UInt64.ofNat (lowerFnToCfg fnTree (progNLocals p) cfg.directRank fd).1), .local_set (fd.nlocals + 6)])
+        { vals := [], poly := false } = some { vals := [], poly := false } := by
+      rw [validateInstrs_append,
+        validate_emitLoadLocals rfl rfl (by omega) (hloc fd.nlocals (by omega)) (fun k hk => hloc k (by omega))]
+      dsimp only []
+      simp [validateInstrs, validateInstr, ctxB, ctx0, StackState.push, StackState.pop]
+    have hels : validateInstrs ctxB
+        (emitLoadLocals Lyt fd.nlocals fd.nlocals ++
+          [.global_get Lyt.gCurPC, .local_set (fd.nlocals + 6)])
+        { vals := [], poly := false } = some { vals := [], poly := false } := by
+      rw [validateInstrs_append,
+        validate_emitLoadLocals rfl rfl hnlLt (hloc fd.nlocals (by omega)) (fun k hk => hloc k (by omega))]
+      dsimp only []
+      simp [validateInstrs, validateInstr, ctxB, ctx0, hgCurPC, StackState.push, StackState.pop]
+    obtain ⟨pD, hdisp⟩ := validate_compileCfgDispatch hp.treeEq rfl rfl rfl rfl (selfIdx := idx) blocks hblksWf
+      blocks.size 0 blocks.size 0 ctxL (by omega) hft rfl rfl rfl
+      (fun l hl => by simp [ctxL, ctxB, ctx0] at hl; exact hl) (by simp [ctxL, ctxB, ctx0]) hloc false
+    have hloopBody : validateInstrs ctxL
+        (compileCfgDispatch tab Lyt fnTree idx fd.nlocals blocks 0 blocks.size 0 ++ [.br 0])
+        { vals := [], poly := false } = some { vals := [], poly := true } := by
+      rw [validateInstrs_append, hdisp]; dsimp only []
+      simp [validateInstrs, validateInstr, ctxL, ctxB, ctx0, StackState.popAll, StackState.popRev]
+    have hpre : validateInstrs ctx0
+        [ .global_get Lyt.gCurPC, .i64_eqz,
+          .if_ .empty
+            (emitLoadLocals Lyt fd.nlocals fd.nparams ++
+              [.i64_const (UInt64.ofNat (lowerFnToCfg fnTree (progNLocals p) cfg.directRank fd).1), .local_set (fd.nlocals + 6)])
+            (emitLoadLocals Lyt fd.nlocals fd.nlocals ++ [.global_get Lyt.gCurPC, .local_set (fd.nlocals + 6)]),
+          .block .empty [.loop .empty (compileCfgDispatch tab Lyt fnTree idx fd.nlocals blocks 0 blocks.size 0 ++ [.br 0])] ]
+        { vals := [], poly := false } = some { vals := [], poly := false } := by
+      dsimp only [ctxL, ctxB, ctx0] at hthn hels hloopBody
+      simp [validateInstrs, validateInstr, ctx0, hgCurPC, BlockType.results, hthn, hels, hloopBody,
+        StackState.push, StackState.pushAll, StackState.pop, StackState.popAll, StackState.popRev, StackState.checkEnd,
+        -List.toArray_replicate]
+    have hspill : validateInstrs ctx0 (emitSpillLocals Lyt (fd.nlocals + 1) fd.nlocals)
+        { vals := [], poly := false } = some { vals := [], poly := false } :=
+      validate_emitSpillLocals rfl rfl hnlLt (hloc (fd.nlocals + 1) (by omega)) (fun k hk => hloc k (by omega)) _
+    have htail : validateInstrs ctx0
+        [.global_get Lyt.gSP, .local_tee (fd.nlocals + 1), .global_set Lyt.gFP,
+         .local_get (fd.nlocals + 1), .local_get fd.nlocals, .i64_add, .global_set Lyt.gSP]
+        { vals := [], poly := false } = some { vals := [], poly := false } := by
+      simp [validateInstrs, validateInstr, ctx0, hgSP, hgFP, StackState.push, StackState.pop]
+    simp only [validateFunc, List.getElem?_toArray,
+      show (compileCfgFn tab Lyt fnTree (progNLocals p) cfg.directRank idx fd).typeIdx = Lyt.tyVoid 0 from rfl, hty,
+      List.replicate_zero, hlocArr]
+    change (match validateInstrs ctx0
+        (compileCfgFn tab Lyt fnTree (progNLocals p) cfg.directRank idx fd).body
+        { vals := [], poly := false } with
+      | some sEnd => sEnd.checkEnd []
+      | none => false) = true
+    simp only [compileCfgFn, validateInstrs_append]
+    rw [show validateInstrs ctx0
+        [ .global_get Lyt.gCurPC, .i64_eqz,
+          .if_ .empty
+            (emitLoadLocals Lyt fd.nlocals fd.nparams ++
+              [.i64_const (UInt64.ofNat (lowerFnToCfg fnTree (progNLocals p) cfg.directRank fd).1), .local_set (fd.nlocals + 6)])
+            (emitLoadLocals Lyt fd.nlocals fd.nlocals ++ [.global_get Lyt.gCurPC, .local_set (fd.nlocals + 6)]),
+          .block .empty [.loop .empty (compileCfgDispatch tab Lyt fnTree idx fd.nlocals blocks 0 blocks.size 0 ++ [.br 0])] ]
+        { vals := [], poly := false } = some { vals := [], poly := false } from hpre]
+    dsimp only []
+    rw [hspill]; dsimp only []
+    rw [htail]; rfl
 
 /-! ## Part 3: Validation of the 7 driver functions (`Driver.driverFuncs`) -/
 
@@ -1253,7 +1783,7 @@ private theorem validate_emitCheckStatusRet {ctx : ValidCtx} {Lyt : WasmLayout}
     (hgl : ctx.globals = Lyt.globalSection.toArray) (hres : ctx.results = [.i64]) (s : StackState) :
     validateInstrs ctx (Driver.emitCheckStatusRet Lyt) s = some s := by
   have hgErr := globalSection_get_i64 Lyt (idx := Lyt.gErrcode) (by simp [WasmLayout.gErrcode])
-    (by simp [WasmLayout.gErrcode, WasmLayout.totalGlobals, WasmLayout.gBufPhase, WasmLayout.gSolLen])
+    (by simp [WasmLayout.gErrcode, WasmLayout.totalGlobals, WasmLayout.gSolLen])
   simp [Driver.emitCheckStatusRet, validateInstrs, validateInstr, hgl, hres, globalSection_get_0, hgErr,
     BlockType.results, StackState.push, StackState.pushAll, StackState.pop, StackState.popAll,
     StackState.popRev, StackState.checkEnd]
@@ -1292,7 +1822,7 @@ private theorem validate_emitInitLoadMem {tab : L.Tab} {fnTree : L.NTree} {p : L
       intro s hle
       rw [List.range_succ, List.flatMap_append, validateInstrs_append, ih s (by omega)]; dsimp only []
       have hg := globalSection_get_i64 Lyt (idx := Lyt.gLen n) (by simp [WasmLayout.gLen]; omega)
-        (by simp [WasmLayout.gLen, WasmLayout.totalGlobals, WasmLayout.gBufPhase, WasmLayout.gSolLen]; omega)
+        (by simp [WasmLayout.gLen, WasmLayout.totalGlobals, WasmLayout.gSolLen]; omega)
       simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil]
       split
       · simp [validateInstrs, validateInstr, hgl, hg, hin, StackState.push, StackState.pop]
@@ -1308,7 +1838,7 @@ private theorem validate_emitInitLoadMem {tab : L.Tab} {fnTree : L.NTree} {p : L
       intro s hle
       rw [List.range_succ, List.flatMap_append, validateInstrs_append, ih s (by omega)]; dsimp only []
       have hg := globalSection_get_i64 Lyt (idx := Lyt.gLen (Lyt.memWord n)) (by simp [WasmLayout.gLen]; omega)
-        (by simp [WasmLayout.gLen, WasmLayout.memWord, WasmLayout.totalGlobals, WasmLayout.gBufPhase, WasmLayout.gSolLen]; omega)
+        (by simp [WasmLayout.gLen, WasmLayout.memWord, WasmLayout.totalGlobals, WasmLayout.gSolLen]; omega)
       simp [validateInstrs, validateInstr, hgl, hg, StackState.push, StackState.pop]
   simp only [Driver.emitInitLoadMem]
   repeat rw [validateInstrs_append]
@@ -1319,23 +1849,23 @@ private theorem validate_emitInitLoadMem {tab : L.Tab} {fnTree : L.NTree} {p : L
   simp [validateInstrs, validateInstr, hgl, globalSection_get_1, StackState.push, StackState.pop]
 
 private theorem validate_emitRunCheck {tab : L.Tab} {fnTree : L.NTree} {p : L.Prog} {Lyt : WasmLayout}
-    {cfg : DriverConfig} {checkIdx : Nat} {ctx : ValidCtx}
-    (hft : ModCtxWf tab Lyt p checkIdx ctx.funcTypes)
+    {cfg : DriverConfig} {directRank : Array Nat} {checkIdx : Nat} {ctx : ValidCtx}
+    (hft : ModCtxWf tab Lyt p directRank ctx.funcTypes)
     (hgl : ctx.globals = Lyt.globalSection.toArray) (hng : Lyt.ng = tab.ng)
     (hcfg : DriverCfgWf tab fnTree p cfg) (modeVal : UInt64) (s : StackState) :
     validateInstrs ctx (Driver.emitRunCheck Lyt cfg checkIdx modeVal) s = some s := by
   have hgMode := globalSection_get_i64 Lyt (idx := Lyt.gVar cfg.modeGlob.id) (by simp [WasmLayout.gVar]; omega)
-    (by have := hcfg.modeLt; simp [WasmLayout.gVar, WasmLayout.totalGlobals, WasmLayout.gBufPhase, WasmLayout.gSolLen]; omega)
+    (by have := hcfg.modeLt; simp [WasmLayout.gVar, WasmLayout.totalGlobals, WasmLayout.gSolLen]; omega)
   have hgErr := globalSection_get_i64 Lyt (idx := Lyt.gErrcode) (by simp [WasmLayout.gErrcode])
-    (by simp [WasmLayout.gErrcode, WasmLayout.totalGlobals, WasmLayout.gBufPhase, WasmLayout.gSolLen])
+    (by simp [WasmLayout.gErrcode, WasmLayout.totalGlobals, WasmLayout.gSolLen])
   have hgFuel := globalSection_get_i64 Lyt (idx := Lyt.gFuel) (by simp [WasmLayout.gFuel])
-    (by simp [WasmLayout.gFuel, WasmLayout.totalGlobals, WasmLayout.gBufPhase, WasmLayout.gSolLen]; omega)
+    (by simp [WasmLayout.gFuel, WasmLayout.totalGlobals, WasmLayout.gSolLen])
   simp [Driver.emitRunCheck, validateInstrs, validateInstr, hgl, hgMode, globalSection_get_0, hgErr, hgFuel,
-    hft.fnCheck, StackState.push, StackState.pushAll, StackState.pop, StackState.popAll, StackState.popRev]
+    hft.fnTrampoline, StackState.push, StackState.pushAll, StackState.pop, StackState.popAll, StackState.popRev]
 
 private theorem validate_emitSeqMem0 {tab : L.Tab} {fnTree : L.NTree} {p : L.Prog} {Lyt : WasmLayout}
-    {cfg : DriverConfig} {checkIdx : Nat} {ctx : ValidCtx}
-    (hft : ModCtxWf tab Lyt p checkIdx ctx.funcTypes)
+    {cfg : DriverConfig} {directRank : Array Nat} {ctx : ValidCtx}
+    (hft : ModCtxWf tab Lyt p directRank ctx.funcTypes)
     (hgl : ctx.globals = Lyt.globalSection.toArray) (hnb : Lyt.nb = tab.nb) (hnw : Lyt.nw = tab.nw)
     (hcfg : DriverCfgWf tab fnTree p cfg) (s : StackState) :
     validateInstrs ctx (Driver.emitSeqMem0 tab Lyt cfg) s = some s := by
@@ -1347,12 +1877,12 @@ private theorem validate_emitSeqMem0 {tab : L.Tab} {fnTree : L.NTree} {p : L.Pro
       intro s hle
       rw [List.range_succ, List.flatMap_append, validateInstrs_append, ih s (by omega)]; dsimp only []
       have hg := globalSection_get_i64 Lyt (idx := Lyt.gLen n) (by simp [WasmLayout.gLen]; omega)
-        (by simp [WasmLayout.gLen, WasmLayout.totalGlobals, WasmLayout.gBufPhase, WasmLayout.gSolLen]; omega)
+        (by simp [WasmLayout.gLen, WasmLayout.totalGlobals, WasmLayout.gSolLen]; omega)
       simp [validateInstrs, validateInstr, hgl, hg, StackState.push, StackState.pop]
   have hOut := globalSection_get_i64 Lyt (idx := Lyt.gLen (tab.pos64 ↑cfg.outArr)) (by simp [WasmLayout.gLen]; omega)
-    (by have := (tab.pos64_lt hcfg.outDom).2; simp [WasmLayout.gLen, WasmLayout.totalGlobals, WasmLayout.gBufPhase, WasmLayout.gSolLen]; omega)
+    (by have := (tab.pos64_lt hcfg.outDom).2; simp [WasmLayout.gLen, WasmLayout.totalGlobals, WasmLayout.gSolLen]; omega)
   have hCtlf := globalSection_get_i64 Lyt (idx := Lyt.gLen (tab.pos64 ↑cfg.ctlfArr)) (by simp [WasmLayout.gLen]; omega)
-    (by have := (tab.pos64_lt hcfg.ctlfDom).2; simp [WasmLayout.gLen, WasmLayout.totalGlobals, WasmLayout.gBufPhase, WasmLayout.gSolLen]; omega)
+    (by have := (tab.pos64_lt hcfg.ctlfDom).2; simp [WasmLayout.gLen, WasmLayout.totalGlobals, WasmLayout.gSolLen]; omega)
   simp only [Driver.emitSeqMem0]
   rw [validateInstrs_append, validateInstrs_append]
   have hc : validateInstrs ctx [.call Lyt.fnCopyHdrfFromOut] s = some s := by
@@ -1361,8 +1891,8 @@ private theorem validate_emitSeqMem0 {tab : L.Tab} {fnTree : L.NTree} {p : L.Pro
   rw [hbytes tab.nb s (by omega)]; dsimp only []
   simp [validateInstrs, validateInstr, hgl, hOut, hCtlf, StackState.push, StackState.pop]
 
-private theorem validate_emitLoadOneFrozen {tab : L.Tab} {Lyt : WasmLayout} {p : L.Prog} {checkIdx : Nat}
-    {ctx : ValidCtx} (hft : ModCtxWf tab Lyt p checkIdx ctx.funcTypes)
+private theorem validate_emitLoadOneFrozen {tab : L.Tab} {Lyt : WasmLayout} {p : L.Prog} {directRank : Array Nat}
+    {ctx : ValidCtx} (hft : ModCtxWf tab Lyt p directRank ctx.funcTypes)
     (hmems : ctx.mems = Lyt.memSection.toArray) (hgl : ctx.globals = Lyt.globalSection.toArray)
     (hres : ctx.results = [.i64]) (hnb : Lyt.nb = tab.nb) (hnw : Lyt.nw = tab.nw)
     {i : Nat} {a : L.TieredArray} (ha : tab.dom64 a = true)
@@ -1374,7 +1904,7 @@ private theorem validate_emitLoadOneFrozen {tab : L.Tab} {Lyt : WasmLayout} {p :
   have hdec := validate_emitDeclineRet (ctx := { ctx with labels := [] :: ctx.labels }) hgl hres { vals := [], poly := false }
   rw [hmems, hgl] at hdec
   have hgPos := globalSection_get_i64 Lyt (idx := Lyt.gLen (tab.pos64 a)) (by simp [WasmLayout.gLen]; omega)
-    (by have := (tab.pos64_lt ha).2; simp [WasmLayout.gLen, WasmLayout.totalGlobals, WasmLayout.gBufPhase, WasmLayout.gSolLen]; omega)
+    (by have := (tab.pos64_lt ha).2; simp [WasmLayout.gLen, WasmLayout.totalGlobals, WasmLayout.gSolLen]; omega)
   have hwIdx := wordIdx_lt_nw hnb hnw ha
   simp [Driver.emitLoadOneFrozen, validateInstrs, validateInstr, hmems, hgl, hgPos, hm, hdec,
     hft.fnSt64 _ hwIdx, hloc 3 (by decide), hloc 5 (by decide), hloc 6 (by decide), hloc 7 (by decide), hloc 8 (by decide),
@@ -1384,22 +1914,23 @@ private theorem validate_emitLoadOneFrozen {tab : L.Tab} {Lyt : WasmLayout} {p :
 private theorem validate_driverFuncs {tab : L.Tab} {fnTree : L.NTree} {p : L.Prog} {cfg : DriverConfig}
     {checkIdx : Nat} {funcTypes : Array FuncType}
     (hcfg : DriverCfgWf tab fnTree p cfg) (_hnres : 1 ≤ tab.nres)
-    (hft : ModCtxWf tab (driverLayout tab p cfg) p checkIdx funcTypes) :
+    (hft : ModCtxWf tab (driverLayout tab p cfg) p cfg.directRank funcTypes) :
     let Lyt := driverLayout tab p cfg
     ∀ f ∈ Driver.driverFuncs tab Lyt cfg checkIdx,
-      validateFunc Lyt.typeSection.toArray funcTypes Lyt.memSection.toArray Lyt.globalSection.toArray f = true := by
+      validateFunc Lyt.typeSection.toArray funcTypes Lyt.tableSection.toArray
+        Lyt.memSection.toArray Lyt.globalSection.toArray f = true := by
   intro Lyt f hf
-  change ModCtxWf tab Lyt p checkIdx funcTypes at hft
+  change ModCtxWf tab Lyt p cfg.directRank funcTypes at hft
   have hmp : 4 ≤ Lyt.maxParams := progMaxParams_ge p
   have hnb : Lyt.nb = tab.nb := rfl
   have hnw : Lyt.nw = tab.nw := rfl
   have hng : Lyt.ng = tab.ng := rfl
   have hgRes0 := globalSection_get_i64 Lyt (idx := Lyt.gRes 0) (by simp [WasmLayout.gRes])
-    (by simp [WasmLayout.gRes, WasmLayout.totalGlobals, WasmLayout.gBufPhase, WasmLayout.gSolLen]; omega)
+    (by simp [WasmLayout.gRes, WasmLayout.totalGlobals, WasmLayout.gSolLen])
   have hgPlo := globalSection_get_i64 Lyt (idx := Lyt.gVar cfg.ploGlob.id) (by simp [WasmLayout.gVar]; omega)
-    (by have := hcfg.ploLt; simp [WasmLayout.gVar, WasmLayout.totalGlobals, WasmLayout.gBufPhase, WasmLayout.gSolLen]; omega)
+    (by have := hcfg.ploLt; simp [WasmLayout.gVar, WasmLayout.totalGlobals, WasmLayout.gSolLen]; omega)
   have hgPhi := globalSection_get_i64 Lyt (idx := Lyt.gVar cfg.phiGlob.id) (by simp [WasmLayout.gVar]; omega)
-    (by have := hcfg.phiLt; simp [WasmLayout.gVar, WasmLayout.totalGlobals, WasmLayout.gBufPhase, WasmLayout.gSolLen]; omega)
+    (by have := hcfg.phiLt; simp [WasmLayout.gVar, WasmLayout.totalGlobals, WasmLayout.gSolLen]; omega)
   have hgBufPhase := globalSection_get_i64 Lyt (idx := Lyt.gBufPhase) (by simp [WasmLayout.gBufPhase, WasmLayout.gSolLen])
     (by simp [WasmLayout.gBufPhase, WasmLayout.totalGlobals])
   simp only [Driver.driverFuncs, List.mem_cons, List.not_mem_nil, or_false] at hf
@@ -1410,7 +1941,7 @@ private theorem validate_driverFuncs {tab : L.Tab} {fnTree : L.NTree} {p : L.Pro
     have hSolM : Lyt.memSol < Lyt.totalMems := by simp [WasmLayout.memSol, WasmLayout.totalMems]
     obtain ⟨limIn, hmemIn, his64In⟩ := memSection_is64 Lyt hInM
     have hgIn := globalSection_get_i64 Lyt (idx := Lyt.gLen (tab.pos8 cfg.inArr)) (by simp [WasmLayout.gLen]; omega)
-      (by have := tab.pos8_lt hcfg.inDom; simp [WasmLayout.gLen, WasmLayout.totalGlobals, WasmLayout.gBufPhase, WasmLayout.gSolLen]; omega)
+      (by have := tab.pos8_lt hcfg.inDom; simp [WasmLayout.gLen, WasmLayout.totalGlobals, WasmLayout.gSolLen]; omega)
     have hmSol := fun (c : ValidCtx) (h : c.mems = Lyt.memSection.toArray) =>
       validateMemArg_mem64 h (maxAlign := 0) (al := 0) hSolM (by decide)
     have hmIn := fun (c : ValidCtx) (h : c.mems = Lyt.memSection.toArray) =>
@@ -1420,7 +1951,7 @@ private theorem validate_driverFuncs {tab : L.Tab} {fnTree : L.NTree} {p : L.Pro
       StackState.push, StackState.pushAll, StackState.pop, StackState.popAll, StackState.popRev, StackState.checkEnd]
   · -- 1: mkFnCopyHdrfFromOut
     have hgHdrf := globalSection_get_i64 Lyt (idx := Lyt.gLen (tab.pos64 ↑cfg.hdrfArr)) (by simp [WasmLayout.gLen]; omega)
-      (by have := (tab.pos64_lt hcfg.hdrfDom).2; simp [WasmLayout.gLen, WasmLayout.totalGlobals, WasmLayout.gBufPhase, WasmLayout.gSolLen]; omega)
+      (by have := (tab.pos64_lt hcfg.hdrfDom).2; simp [WasmLayout.gLen, WasmLayout.totalGlobals, WasmLayout.gSolLen]; omega)
     have hOutW := wordIdx_lt_nw hnb hnw hcfg.outDom
     have hHdrfW := wordIdx_lt_nw hnb hnw hcfg.hdrfDom
     simp [validateFunc, Driver.mkFnCopyHdrfFromOut, typeSection_get_void Lyt (k := 0) (by omega), Func.flatLocals,
@@ -1432,7 +1963,8 @@ private theorem validate_driverFuncs {tab : L.Tab} {fnTree : L.NTree} {p : L.Pro
       List.flatMap_cons, List.flatMap_nil, List.append_nil, List.replicate, List.cons_append, List.nil_append]
     repeat rw [validateInstrs_append]
     let ctxS : ValidCtx := {
-      funcTypes := funcTypes, mems := Lyt.memSection.toArray, globals := Lyt.globalSection.toArray,
+      types := Lyt.typeSection.toArray, funcTypes := funcTypes, tables := Lyt.tableSection.toArray,
+      mems := Lyt.memSection.toArray, globals := Lyt.globalSection.toArray,
       locals := #[.i64, .i64, .i64], results := [.i64], labels := [[.i64]] }
     have hdec := validate_emitDeclineRet (ctx := { ctxS with labels := [] :: ctxS.labels }) rfl rfl { vals := [], poly := false }
     dsimp only [ctxS] at hdec
@@ -1463,7 +1995,8 @@ private theorem validate_driverFuncs {tab : L.Tab} {fnTree : L.NTree} {p : L.Pro
       List.flatMap_cons, List.flatMap_nil, List.append_nil, List.replicate, List.cons_append, List.nil_append]
     repeat rw [validateInstrs_append]
     let ctxC : ValidCtx := {
-      funcTypes := funcTypes, mems := Lyt.memSection.toArray, globals := Lyt.globalSection.toArray,
+      types := Lyt.typeSection.toArray, funcTypes := funcTypes, tables := Lyt.tableSection.toArray,
+      mems := Lyt.memSection.toArray, globals := Lyt.globalSection.toArray,
       locals := #[.i64, .i64, .i64, .i64, .i64], results := [.i64], labels := [[.i64]] }
     have hdec := validate_emitDeclineRet (ctx := { ctxC with labels := [] :: ctxC.labels }) rfl rfl { vals := [], poly := false }
     dsimp only [ctxC] at hdec
@@ -1530,7 +2063,8 @@ private theorem validate_driverFuncs {tab : L.Tab} {fnTree : L.NTree} {p : L.Pro
       List.flatMap_cons, List.flatMap_nil, List.append_nil, List.replicate, List.cons_append, List.nil_append]
     repeat rw [validateInstrs_append]
     let ctxC : ValidCtx := {
-      funcTypes := funcTypes, mems := Lyt.memSection.toArray, globals := Lyt.globalSection.toArray,
+      types := Lyt.typeSection.toArray, funcTypes := funcTypes, tables := Lyt.tableSection.toArray,
+      mems := Lyt.memSection.toArray, globals := Lyt.globalSection.toArray,
       locals := #[.i64, .i64, .i64, .i64, .i64], results := [.i64], labels := [[.i64]] }
     have hdec := validate_emitDeclineRet (ctx := { ctxC with labels := [] :: ctxC.labels }) rfl rfl { vals := [], poly := false }
     dsimp only [ctxC] at hdec
@@ -1567,7 +2101,8 @@ private theorem validate_driverFuncs {tab : L.Tab} {fnTree : L.NTree} {p : L.Pro
       List.flatMap_cons, List.flatMap_nil, List.append_nil, hloc9]
     repeat rw [validateInstrs_append]
     let ctxB : ValidCtx := {
-      funcTypes := funcTypes, mems := Lyt.memSection.toArray, globals := Lyt.globalSection.toArray,
+      types := Lyt.typeSection.toArray, funcTypes := funcTypes, tables := Lyt.tableSection.toArray,
+      mems := Lyt.memSection.toArray, globals := Lyt.globalSection.toArray,
       locals := #[.i64, .i64, .i64, .i64, .i64, .i64, .i64, .i64, .i64],
       results := [.i64], labels := [[.i64]] }
     have hlocB : ∀ k < 9, ctxB.locals[k]? = some .i64 := fun k hk => by
@@ -1585,7 +2120,7 @@ private theorem validate_driverFuncs {tab : L.Tab} {fnTree : L.NTree} {p : L.Pro
         intro s hle
         rw [List.range_succ, List.flatMap_append, validateInstrs_append, ih s (by omega)]; dsimp only []
         have hg := globalSection_get_i64 Lyt (idx := Lyt.gLen n) (by simp [WasmLayout.gLen]; omega)
-          (by simp [WasmLayout.gLen, WasmLayout.totalGlobals, WasmLayout.gBufPhase, WasmLayout.gSolLen]; omega)
+          (by simp [WasmLayout.gLen, WasmLayout.totalGlobals, WasmLayout.gSolLen]; omega)
         simp [validateInstrs, validateInstr, ctxB1, ctxB, hg, StackState.push, StackState.pop]
     have hOwnedAll : ∀ (xs : List L.TieredArray) (s : StackState), (∀ a ∈ xs, tab.dom64 a = true) →
         validateInstrs ctxB1 (xs.flatMap fun a => [.i64_const (UInt64.ofNat capWords), .global_set (Lyt.gLen (tab.pos64 a))]) s = some s := by
@@ -1595,7 +2130,7 @@ private theorem validate_driverFuncs {tab : L.Tab} {fnTree : L.NTree} {p : L.Pro
         intro s hdom
         rw [List.flatMap_cons, validateInstrs_append]
         have hg := globalSection_get_i64 Lyt (idx := Lyt.gLen (tab.pos64 a)) (by simp [WasmLayout.gLen]; omega)
-          (by have := (tab.pos64_lt (hdom a List.mem_cons_self)).2; simp [WasmLayout.gLen, WasmLayout.totalGlobals, WasmLayout.gBufPhase, WasmLayout.gSolLen]; omega)
+          (by have := (tab.pos64_lt (hdom a List.mem_cons_self)).2; simp [WasmLayout.gLen, WasmLayout.totalGlobals, WasmLayout.gSolLen]; omega)
         have h1 : validateInstrs ctxB1 [.i64_const (UInt64.ofNat capWords), .global_set (Lyt.gLen (tab.pos64 a))] s = some s := by
           simp [validateInstrs, validateInstr, ctxB1, ctxB, hg, StackState.push, StackState.pop]
         rw [h1]; exact ih s (fun x hx => hdom x (List.mem_cons_of_mem _ hx))
@@ -1668,28 +2203,42 @@ private theorem validate_driverFuncs {tab : L.Tab} {fnTree : L.NTree} {p : L.Pro
 
 /-- **Parametric Wasm 3.0 static validation:** any well-formed L program and driver config
     compiled by `compileCheckerModule` passes the complete WebAssembly 3.0 (`memory64` +
-    `multi-memory`) static type, limits, mutability, export, data-segment, and alignment validator. -/
+    `multi-memory` + `funcref` table/elem `call_indirect`) static type, limits, mutability,
+    export, element-segment, data-segment, and alignment validator. -/
 theorem validateModule_compileCheckerModule {tab : L.Tab} {fnTree : L.NTree} {p : L.Prog} {cfg : DriverConfig}
     (hp : ProgWasmWf tab fnTree p) (hcfg : DriverCfgWf tab fnTree p cfg) (hnres : 1 ≤ tab.nres) :
     validateModule (compileCheckerModule tab fnTree p cfg) = true := by
   let Lyt := driverLayout tab p cfg
   let checkIdx := (fnTree.find (L.nameCode cfg.checkFn)).getD 0
-  let funcs := Lyt.helperFuncs ++ compileProgFns tab Lyt fnTree p ++ Driver.driverFuncs tab Lyt cfg checkIdx
+  let funcs := Lyt.helperFuncs ++
+    compileProgFnsIter tab Lyt fnTree (progNLocals p) cfg.directRank p ++
+    Driver.driverFuncs tab Lyt cfg checkIdx
   have hres := resolveFuncTypes_map Lyt.typeSection.toArray funcs (all_typeIdx_lt checkIdx)
-  have hft : ModCtxWf tab Lyt p checkIdx (funcs.map fun f => Lyt.typeSection.toArray[f.typeIdx]!).toArray :=
-    modCtxWf_of hcfg
+  have hft : ModCtxWf tab Lyt p cfg.directRank (funcs.map fun f => Lyt.typeSection.toArray[f.typeIdx]!).toArray :=
+    modCtxWf_of
+  have hfl : funcs.length = Lyt.drvBase + 7 := by
+    simp only [funcs, List.length_append, WasmLayout.helperFuncs_length,
+      compileProgFnsIter_length, Driver.driverFuncs_length, WasmLayout.drvBase]; rfl
   unfold validateModule compileCheckerModule
   dsimp only []
   rw [show resolveFuncTypes (driverLayout tab p cfg).typeSection.toArray
-      ((driverLayout tab p cfg).helperFuncs ++ compileProgFns tab (driverLayout tab p cfg) fnTree p ++
+      ((driverLayout tab p cfg).helperFuncs ++
+        compileProgFnsIter tab (driverLayout tab p cfg) fnTree (progNLocals p) cfg.directRank p ++
         Driver.driverFuncs tab (driverLayout tab p cfg) cfg ((fnTree.find (L.nameCode cfg.checkFn)).getD 0)) =
       some (funcs.map fun f => Lyt.typeSection.toArray[f.typeIdx]!).toArray from hres]
   simp only [Bool.and_eq_true, List.all_eq_true]
-  refine ⟨⟨⟨⟨⟨?_, ?_⟩, ?_⟩, ?_⟩, ?_⟩, ?_⟩
+  refine ⟨⟨⟨⟨⟨⟨⟨?_, ?_⟩, ?_⟩, ?_⟩, ?_⟩, ?_⟩, ?_⟩, ?_⟩
+  · -- tables.all validateTableLimits
+    intro lim hlim
+    simp only [WasmLayout.tableSection, List.mem_singleton] at hlim
+    subst hlim
+    have hfns := hp.fnsLt
+    have hnf : (driverLayout tab p cfg).nFns = p.length := rfl
+    simp [validateTableLimits, hnf]; omega
   · -- mems.all validateLimits
     intro lim hlim
     simp only [WasmLayout.memSection, List.mem_append, List.mem_replicate, List.mem_cons, List.not_mem_nil, or_false] at hlim
-    rcases hlim with ⟨_, rfl⟩ | rfl | rfl | rfl
+    rcases hlim with ⟨_, rfl⟩ | rfl | rfl | rfl | rfl
     · decide
     · have hrom : (driverLayout tab p cfg).romPages ≤ maxPages64 := by
         have hlt := hp.romLt
@@ -1700,6 +2249,7 @@ theorem validateModule_compileCheckerModule {tab : L.Tab} {fnTree : L.NTree} {p 
       simp [validateLimits, maxPagesOf, hrom]
     · decide
     · decide
+    · decide
   · -- globals.all validateGlobal
     intro g hg
     simp only [WasmLayout.globalSection, List.mem_append, List.mem_cons, List.not_mem_nil, or_false,
@@ -1707,18 +2257,16 @@ theorem validateModule_compileCheckerModule {tab : L.Tab} {fnTree : L.NTree} {p 
     rcases hg with (rfl | rfl | rfl | rfl) | ⟨_, rfl⟩ <;> decide
   · -- exports.all validateExport
     intro e he
-    have hfl : ((driverLayout tab p cfg).helperFuncs ++ compileProgFns tab (driverLayout tab p cfg) fnTree p ++
-        Driver.driverFuncs tab (driverLayout tab p cfg) cfg ((fnTree.find (L.nameCode cfg.checkFn)).getD 0)).length =
-        (driverLayout tab p cfg).drvBase + 7 := by
-      simp only [List.length_append, WasmLayout.helperFuncs_length, compileProgFns, List.length_map,
-        Driver.driverFuncs_length, WasmLayout.drvBase]; rfl
     have hml : (driverLayout tab p cfg).memSection.length = (driverLayout tab p cfg).totalMems :=
       memSection_length (driverLayout tab p cfg)
     have hgl : (driverLayout tab p cfg).globalSection.length = (driverLayout tab p cfg).totalGlobals :=
       globalSection_length (driverLayout tab p cfg)
     have hnb : (driverLayout tab p cfg).nb = tab.nb := rfl
     have hnw : (driverLayout tab p cfg).nw = tab.nw := rfl
-    rw [hfl, hml, hgl]
+    rw [show ((driverLayout tab p cfg).helperFuncs ++
+        compileProgFnsIter tab (driverLayout tab p cfg) fnTree (progNLocals p) cfg.directRank p ++
+        Driver.driverFuncs tab (driverLayout tab p cfg) cfg ((fnTree.find (L.nameCode cfg.checkFn)).getD 0)).length =
+      (driverLayout tab p cfg).drvBase + 7 from hfl, hml, hgl]
     simp only [Driver.checkerExports, List.mem_cons, List.not_mem_nil, or_false] at he
     rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
     · simp [validateExport, WasmLayout.fnCaStart]
@@ -1731,11 +2279,23 @@ theorem validateModule_compileCheckerModule {tab : L.Tab} {fnTree : L.NTree} {p 
     · simp [validateExport, WasmLayout.memSol, WasmLayout.totalMems]
     · have := (tab.pos64_lt hcfg.outDom).2; simp [validateExport, WasmLayout.totalMems, hnb, hnw]; omega
     · simp [validateExport, WasmLayout.memBuf, WasmLayout.totalMems]
-    · simp [validateExport, WasmLayout.gStatus, WasmLayout.totalGlobals, WasmLayout.gBufPhase, WasmLayout.gSolLen]
-    · simp [validateExport, WasmLayout.gErrcode, WasmLayout.totalGlobals, WasmLayout.gBufPhase, WasmLayout.gSolLen]
+    · simp [validateExport, WasmLayout.gStatus, WasmLayout.totalGlobals, WasmLayout.gSolLen]
+    · simp [validateExport, WasmLayout.gErrcode, WasmLayout.totalGlobals, WasmLayout.gSolLen]
   · -- exportNamesUnique
     simp only [Driver.checkerExports, List.map_cons, List.map_nil]
     decide
+  · -- elems.all validateElemSeg
+    intro el hel
+    simp only [WasmLayout.elemSection, List.mem_singleton] at hel
+    subst hel
+    rw [show ((driverLayout tab p cfg).helperFuncs ++
+        compileProgFnsIter tab (driverLayout tab p cfg) fnTree (progNLocals p) cfg.directRank p ++
+        Driver.driverFuncs tab (driverLayout tab p cfg) cfg ((fnTree.find (L.nameCode cfg.checkFn)).getD 0)).length =
+      (driverLayout tab p cfg).drvBase + 7 from hfl]
+    simp only [validateElemSeg, WasmLayout.tableSection, List.length_singleton, Nat.zero_lt_one, decide_true,
+      Bool.true_and, List.all_eq_true, List.mem_map, List.mem_range, decide_eq_true_eq]
+    rintro _ ⟨i, hi, rfl⟩
+    simp only [WasmLayout.fnOfL, WasmLayout.drvBase]; omega
   · -- data.all validateDataSeg
     intro d hd
     unfold Driver.romDataSegs at hd
@@ -1750,7 +2310,7 @@ theorem validateModule_compileCheckerModule {tab : L.Tab} {fnTree : L.NTree} {p 
     simp only [List.mem_append] at hf
     rcases hf with (hh | hp') | hd
     · exact validate_helperFuncs hft (progMaxParams_ge p) f hh
-    · exact validate_compileProgFns hp hft f hp'
+    · exact validate_compileProgFnsIter hp hcfg hft f hp'
     · exact validate_driverFuncs hcfg hnres hft f hd
 
 end ConAguaWasm.Compiler

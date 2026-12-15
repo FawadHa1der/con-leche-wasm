@@ -109,6 +109,7 @@ node --check web/checker.mjs
 node --check web/worker.mjs
 node --check scripts/build-site.mjs
 node --check scripts/e2e.mjs
+node --check scripts/run-arena-tests.mjs
 node --check tests/diff_wasm.mjs
 node scripts/build-site.mjs
 test -f dist/index.html && test -f dist/checker.html && test -f dist/styles.css && test -f dist/_headers && cmp -s checker.wasm dist/checker.wasm
@@ -129,11 +130,14 @@ node --input-type=module -e '
       shift += 7n;
     }
   };
-  let pos = 8, memCount = 0, mem64Count = 0, dataOk = false;
+  let pos = 8, memCount = 0, mem64Count = 0, tableCount = 0, elemCount = 0, dataOk = false;
   while (pos < bytes.length) {
     const id = bytes[pos++];
     const [len, next] = readULEB(bytes, pos);
-    if (id === 0x05) {
+    if (id === 0x04) {
+      const [cnt] = readULEB(bytes, next);
+      tableCount = Number(cnt);
+    } else if (id === 0x05) {
       let p = next;
       const [cnt, p1] = readULEB(bytes, p);
       memCount = Number(cnt);
@@ -148,6 +152,9 @@ node --input-type=module -e '
         [, p] = readULEB(bytes, p);
         [, p] = readULEB(bytes, p);
       }
+    } else if (id === 0x09) {
+      const [cnt] = readULEB(bytes, next);
+      elemCount = Number(cnt);
     } else if (id === 0x0B) {
       let p = next;
       const [cnt, p1] = readULEB(bytes, p);
@@ -160,8 +167,8 @@ node --input-type=module -e '
     }
     pos = next + Number(len);
   }
-  if (memCount !== 208 || mem64Count !== 208 || !dataOk) {
-    console.error(`FAIL: Wasm64 structural check failed (memCount=${memCount}, mem64Count=${mem64Count}, dataOk=${dataOk})`);
+  if (memCount !== 209 || mem64Count !== 209 || tableCount !== 1 || elemCount !== 1 || !dataOk) {
+    console.error(`FAIL: Wasm64 structural check failed (memCount=${memCount}, mem64Count=${mem64Count}, tableCount=${tableCount}, elemCount=${elemCount}, dataOk=${dataOk})`);
     process.exit(1);
   }
   const mod = new WebAssembly.Module(bytes);
@@ -176,7 +183,13 @@ node --input-type=module -e '
     console.error("FAIL: web/checker.mjs smoke test failed:", r);
     process.exit(1);
   }
-  console.log(`PASS: Wasm64 (${mem64Count}/${memCount} memory64, i64.const 0 ROM), V8 validate=true, web/checker.mjs ACCEPT (${r.elapsedMs.toFixed(0)}ms), exports: ${exports.join(", ")}`);
+  const deepSample = fs.readFileSync(".lake/packages/con-leche/tests/e2e/natmul_deep_major.ndjson");
+  const rd = chk.checkSingle(new Uint8Array(deepSample));
+  if (rd.exitCode !== 0 || rd.kind !== "accept") {
+    console.error("FAIL: web/checker.mjs main-thread natmul_deep_major failed:", rd);
+    process.exit(1);
+  }
+  console.log(`PASS: Wasm64 (${mem64Count}/${memCount} memory64, ${tableCount} table, ${elemCount} elem, i64.const 0 ROM), V8 validate=true, main-thread indexed_vec ACCEPT (${r.elapsedMs.toFixed(0)}ms) & natmul_deep_major ACCEPT (${rd.elapsedMs.toFixed(0)}ms), exports: ${exports.join(", ")}`);
 '
 
 echo "=== [5/7] Differential test suite (L vs formal Wasm64 vs V8 vs wasm-validate) ==="

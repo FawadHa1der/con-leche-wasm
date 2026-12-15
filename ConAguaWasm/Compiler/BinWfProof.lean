@@ -47,6 +47,7 @@ structure DriverCfgWf (tab : L.Tab) (fnTree : L.NTree) (p : L.Prog) (cfg : Drive
   hdrMinLe : 8 + 2 * cfg.frozenIds.length ≤ capWords
   ownedDom : ∀ a ∈ cfg.ownedIds, tab.dom64 a = true
   ownedDisj : ∀ a ∈ cfg.ownedIds, a ∉ cfg.frozenIds
+  rankWf : directRankWf p fnTree cfg.directRank maxDirectRank = true
 
 /-! ## General byte-length extraction from `(encodeModule m).length < 2 ^ 32` -/
 
@@ -91,18 +92,22 @@ private theorem encodeCode_body_lt_of_encodeVec {fs : List Func} {f : Func}
 private theorem module_secLens_of_length {m : Module} (h : (encodeModule m).length < 2 ^ 32) :
     (encodeVec encodeFuncType m.types).length < 2 ^ 32 ∧
     (encodeVec (fun f => encodeULEB f.typeIdx) m.funcs).length < 2 ^ 32 ∧
+    (encodeVec encodeTable m.tables).length < 2 ^ 32 ∧
     (encodeVec encodeLimits m.mems).length < 2 ^ 32 ∧
     (encodeVec encodeGlobal m.globals).length < 2 ^ 32 ∧
     (encodeVec encodeExport m.exports).length < 2 ^ 32 ∧
+    (encodeVec encodeElemSeg m.elems).length < 2 ^ 32 ∧
     (encodeVec encodeCode m.funcs).length < 2 ^ 32 ∧
     (encodeVec encodeDataSeg m.data).length < 2 ^ 32 := by
   simp only [encodeModule, List.length_append] at h
   exact ⟨
     encodeVec_length_lt_of_encodeOptSection 0x01 _ _ (by omega),
     encodeVec_length_lt_of_encodeOptSection 0x03 _ _ (by omega),
+    encodeVec_length_lt_of_encodeOptSection 0x04 _ _ (by omega),
     encodeVec_length_lt_of_encodeOptSection 0x05 _ _ (by omega),
     encodeVec_length_lt_of_encodeOptSection 0x06 _ _ (by omega),
     encodeVec_length_lt_of_encodeOptSection 0x07 _ _ (by omega),
+    encodeVec_length_lt_of_encodeOptSection 0x09 _ _ (by omega),
     encodeVec_length_lt_of_encodeOptSection 0x0A _ _ (by omega),
     encodeVec_length_lt_of_encodeOptSection 0x0B _ _ (by omega)⟩
 
@@ -135,9 +140,9 @@ private theorem frozenGuard_binWf (Lyt : WasmLayout) (j : Nat) :
   · trivial
 
 private theorem helperFuncs_binWf (tab : L.Tab) (Lyt : WasmLayout) (p : L.Prog) (frozenW : List Nat)
-    (hLyt : Lyt = layoutOf tab p frozenW) (hnb : tab.nb + tab.nw + 3 < 2 ^ 32)
-    (hgl : 4 + tab.nres + tab.ng + tab.nb + tab.nw + 3 < 2 ^ 32)
-    (hfns : 5 + 3 * tab.nb + 11 * tab.nw + p.length + 7 < 2 ^ 32)
+    (hLyt : Lyt = layoutOf tab p frozenW) (hnb : tab.nb + tab.nw + 4 < 2 ^ 32)
+    (hgl : 4 + tab.nres + tab.ng + tab.nb + tab.nw + 8 < 2 ^ 32)
+    (hfns : 5 + 3 * tab.nb + 11 * tab.nw + 2 + p.length + 7 < 2 ^ 32)
     (hmp : progMaxParams p + 6 < 2 ^ 32) :
     ∀ f ∈ Lyt.helperFuncs,
       f.typeIdx < 2 ^ 32 ∧ f.locals.length ≤ 1 ∧ (∀ q ∈ f.locals, q.1 < 2 ^ 32) ∧
@@ -148,6 +153,7 @@ private theorem helperFuncs_binWf (tab : L.Tab) (Lyt : WasmLayout) (p : L.Prog) 
   have hngEq : Lyt.ng = tab.ng := by rw [hLyt]; rfl
   have hmpEq : Lyt.maxParams = progMaxParams p := by rw [hLyt]; rfl
   have hmemRom : Lyt.memRom < 2 ^ 32 := by simp only [WasmLayout.memRom]; omega
+  have hmemStack : Lyt.memStack < 2 ^ 32 := by simp only [WasmLayout.memStack]; omega
   have hgLen : ∀ k < Lyt.nb + Lyt.nw, Lyt.gLen k < 2 ^ 32 := by
     intro k hk; simp only [WasmLayout.gLen]; omega
   have htier : ∀ j, j < Lyt.nw → Lyt.tier1Idx j < Lyt.nw := by
@@ -155,9 +161,9 @@ private theorem helperFuncs_binWf (tab : L.Tab) (Lyt : WasmLayout) (p : L.Prog) 
   intro f hf
   simp only [WasmLayout.helperFuncs, List.mem_append, List.mem_cons, List.not_mem_nil, or_false,
     List.mem_map, List.mem_range] at hf
-  rcases hf with ((((((((((((((rfl | rfl | rfl | rfl | rfl) | ⟨q, hq, rfl⟩) | ⟨q, hq, rfl⟩) | ⟨q, hq, rfl⟩) |
+  rcases hf with (((((((((((((((rfl | rfl | rfl | rfl | rfl) | ⟨q, hq, rfl⟩) | ⟨q, hq, rfl⟩) | ⟨q, hq, rfl⟩) |
     ⟨j, hj, rfl⟩) | ⟨j, hj, rfl⟩) | ⟨j, hj, rfl⟩) | ⟨j, hj, rfl⟩) | ⟨j, hj, rfl⟩) |
-    ⟨j, hj, rfl⟩) | ⟨j, hj, rfl⟩) | ⟨j, hj, rfl⟩) | ⟨j, hj, rfl⟩) | ⟨j, hj, rfl⟩) | ⟨j, hj, rfl⟩
+    ⟨j, hj, rfl⟩) | ⟨j, hj, rfl⟩) | ⟨j, hj, rfl⟩) | ⟨j, hj, rfl⟩) | ⟨j, hj, rfl⟩) | ⟨j, hj, rfl⟩) | (rfl | rfl)
   · -- mkFnMulhi
     simp only [WasmLayout.mkFnMulhi]
     refine ⟨by simp [WasmLayout.tyI64I64ToI64]; omega, by decide,
@@ -273,6 +279,23 @@ private theorem helperFuncs_binWf (tab : L.Tab) (Lyt : WasmLayout) (p : L.Prog) 
     have ht := htier j hj
     simp [WasmLayout.gLen, WasmLayout.memWord, InstrsBinWf, Instr.BinWf]
     omega
+  · -- mkFnStackGrow
+    simp only [WasmLayout.mkFnStackGrow]
+    refine ⟨by simp [WasmLayout.tyVoid], by decide,
+      fun q hq => by simp at hq; subst hq; decide, ?_⟩
+    simp [InstrsBinWf, Instr.BinWf, WasmLayout.gStatus, hmemStack]
+  · -- mkFnTrampoline
+    simp only [WasmLayout.mkFnTrampoline]
+    refine ⟨by simp [WasmLayout.tyVoid], by decide,
+      fun q hq => by simp at hq; subst hq; decide, ?_⟩
+    have hfnSG : Lyt.fnStackGrow < 2 ^ 32 := by simp [WasmLayout.fnStackGrow, WasmLayout.wordFnBase]; omega
+    have hgFP : Lyt.gFP < 2 ^ 32 := by simp [WasmLayout.gFP, WasmLayout.gSolLen]; omega
+    have hgSP : Lyt.gSP < 2 ^ 32 := by simp [WasmLayout.gSP, WasmLayout.gSolLen]; omega
+    have hgCurFn : Lyt.gCurFn < 2 ^ 32 := by simp [WasmLayout.gCurFn, WasmLayout.gSolLen]; omega
+    have hgCurPC : Lyt.gCurPC < 2 ^ 32 := by simp [WasmLayout.gCurPC, WasmLayout.gSolLen]; omega
+    have hgAct : Lyt.gAction < 2 ^ 32 := by simp [WasmLayout.gAction, WasmLayout.gSolLen]; omega
+    simp [InstrsBinWf, Instr.BinWf, MemArg.BinWf, WasmLayout.gStatus, WasmLayout.tyVoid,
+      hmemStack, hfnSG, hgFP, hgSP, hgCurFn, hgCurPC, hgAct]
 
 /-! ## `InstrsBinWf` for compiled L expressions, conditions, statements, functions -/
 
@@ -395,7 +418,7 @@ private theorem zeroResFrom_binWf (Lyt : WasmLayout) (hgl : Lyt.totalGlobals < 2
   simp only [List.mem_range] at hj
   refine ⟨trivial, ?_, trivial⟩
   show Lyt.gRes (k + j) < 2 ^ 32
-  simp only [WasmLayout.gRes, WasmLayout.totalGlobals, WasmLayout.gBufPhase, WasmLayout.gSolLen] at hgl ⊢
+  simp only [WasmLayout.gRes, WasmLayout.totalGlobals, WasmLayout.gSolLen] at hgl ⊢
   omega
 
 private theorem emitWArrTier_binWf {tab : L.Tab} {Lyt : WasmLayout} {fnTree : L.NTree} {p : L.Prog}
@@ -527,7 +550,7 @@ private theorem compileStmt_binWf {tab : L.Tab} {Lyt : WasmLayout} {fnTree : L.N
   have hngEq : Lyt.ng = tab.ng := by rw [hLyt]; rfl
   have hglobs := hp.globsLt; have hfns := hp.fnsLt
   have htotG : Lyt.totalGlobals < 2 ^ 32 := by
-    simp only [WasmLayout.totalGlobals, WasmLayout.gBufPhase, WasmLayout.gSolLen]; omega
+    simp only [WasmLayout.totalGlobals, WasmLayout.gSolLen]; omega
   have hnl : nloc < 2 ^ 32 := by omega
   intro s
   induction s with
@@ -727,6 +750,244 @@ private theorem compileStmt_binWf {tab : L.Tab} {Lyt : WasmLayout} {fnTree : L.N
          trivial⟩,
        by show nloc < 2 ^ 32; omega, Nat.lt_trans hx hnl, trivial⟩
 
+/-! ## `InstrsBinWf` for iterative CFG lowering (`compileCfgFn`) -/
+
+private def CfgBlockBinWf (tab : L.Tab) (fnTree : L.NTree) (p : L.Prog) (nloc : Nat) : CfgBlock → Prop
+  | .atom s _ _ => stmtWf tab fnTree (progParamArity p) nloc s = true
+  | .branch c _ _ => condWf tab nloc c = true
+  | .whileTick _ => True
+  | .call _ _ args _ => args.all (exprWf tab nloc) = true ∧ args.length < 2 ^ 32
+  | .recv xs _ => xs.length ≤ tab.nres ∧ xs.all (fun x => decide (x < nloc)) = true
+  | .exit => True
+
+private theorem lowerStmtToCfg_blocks_binWf {tab : L.Tab} {fnTree : L.NTree} {p : L.Prog}
+    (hp : ProgWasmWf tab fnTree p) (directRank : Array Nat) (nloc : Nat) :
+    ∀ (s : L.Stmt) (nextPC : Nat) (brkPC : Option Nat) (blocks : Array CfgBlock),
+      (∀ b ∈ blocks.toList, CfgBlockBinWf tab fnTree p nloc b) →
+      stmtWf tab fnTree (progParamArity p) nloc s = true →
+      ∀ b ∈ (lowerStmtToCfg fnTree (progNLocals p) directRank nextPC brkPC s blocks).2.toList,
+        CfgBlockBinWf tab fnTree p nloc b := by
+  intro s
+  have hpush : ∀ (bs : Array CfgBlock) (blk : CfgBlock),
+      (∀ b ∈ bs.toList, CfgBlockBinWf tab fnTree p nloc b) →
+      CfgBlockBinWf tab fnTree p nloc blk →
+      ∀ b ∈ (bs.push blk).toList, CfgBlockBinWf tab fnTree p nloc b := by
+    intro bs blk hbs hblk b hb
+    simp only [Array.toList_push, List.mem_append, List.mem_singleton] at hb
+    rcases hb with hb | rfl
+    · exact hbs b hb
+    · exact hblk
+  induction s with
+  | seq s1 s2 ih1 ih2 =>
+    intro nextPC brkPC blocks hbs hwf
+    unfold lowerStmtToCfg; split
+    · exact hpush blocks _ hbs hwf
+    · simp only [stmtWf, Bool.and_eq_true] at hwf
+      exact ih1 _ brkPC _ (ih2 nextPC brkPC blocks hbs hwf.2) hwf.1
+  | ite c s1 s2 ih1 ih2 =>
+    intro nextPC brkPC blocks hbs hwf
+    unfold lowerStmtToCfg; split
+    · exact hpush blocks _ hbs hwf
+    · simp only [stmtWf, Bool.and_eq_true] at hwf
+      exact hpush _ _ (ih2 nextPC brkPC _ (ih1 nextPC brkPC blocks hbs hwf.1.2) hwf.2) hwf.1.1
+  | «while» c body ih =>
+    intro nextPC brkPC blocks hbs hwf
+    unfold lowerStmtToCfg; split
+    · exact hpush blocks _ hbs hwf
+    · simp only [stmtWf, Bool.and_eq_true] at hwf
+      have hbs0 : ∀ b ∈ (blocks.push .exit).toList, CfgBlockBinWf tab fnTree p nloc b :=
+        hpush blocks .exit hbs trivial
+      have hbs1 : ∀ b ∈ ((blocks.push .exit).push (.whileTick blocks.size)).toList,
+          CfgBlockBinWf tab fnTree p nloc b :=
+        hpush (blocks.push .exit) (.whileTick blocks.size) hbs0 trivial
+      have hbs2 := ih (blocks.push .exit).size (some nextPC)
+        ((blocks.push .exit).push (.whileTick blocks.size)) hbs1 hwf.2
+      intro b hb
+      obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem hb
+      rw [Array.getElem_toList] at *
+      have hi' : i < (lowerStmtToCfg fnTree (progNLocals p) directRank (blocks.push .exit).size (some nextPC) body
+          ((blocks.push .exit).push (.whileTick blocks.size))).2.size := by simpa using hi
+      by_cases heq : i = blocks.size
+      · subst heq
+        simp only [Array.setIfInBounds, hi', ↓reduceDIte, Array.getElem_set_self]
+        exact hwf.1
+      · simp only [Array.setIfInBounds]
+        split
+        · rw [Array.getElem_set_ne _ hi' (Ne.symm heq)]
+          exact hbs2 _ (Array.mem_toList_iff.mpr (Array.getElem_mem hi'))
+        · exact hbs2 _ (Array.mem_toList_iff.mpr (Array.getElem_mem hi'))
+  | call xs f args =>
+    intro nextPC brkPC blocks hbs hwf
+    unfold lowerStmtToCfg; split
+    · exact hpush blocks _ hbs hwf
+    · have hwf0 := hwf
+      simp only [stmtWf, Bool.and_eq_true, decide_eq_true_eq] at hwf
+      cases hf : fnTree.find (L.nameCode f) with
+      | none =>
+        simp only [hf]
+        exact hpush blocks (.atom (.call xs f args) nextPC brkPC) hbs hwf0
+      | some idx =>
+        simp only [hf]
+        obtain ⟨fd, hget, _, hmemP⟩ := fnTree_find_spec hp.treeEq hf
+        have har : (progParamArity p)[idx]? = some fd.nparams := by simp [progParamArity, hget]
+        have hlen : args.length = fd.nparams := by
+          have h2 := hwf.2
+          simp only [hf, har, beq_iff_eq, Option.some.injEq] at h2; exact h2.symm
+        have hmp := progMaxParams_ge_mem hmemP
+        have hmpLt := hp.maxParamsLt
+        have hbs1 : ∀ b ∈ (blocks.push (.recv xs nextPC)).toList, CfgBlockBinWf tab fnTree p nloc b :=
+          hpush blocks (.recv xs nextPC) hbs ⟨hwf.1.1.1, hwf.1.1.2⟩
+        exact hpush (blocks.push (.recv xs nextPC))
+          (.call idx ((progNLocals p).getD idx 0) args blocks.size) hbs1 ⟨hwf.1.2, by omega⟩
+  | _ =>
+    intro nextPC brkPC blocks hbs hwf
+    unfold lowerStmtToCfg; split <;> exact hpush blocks _ hbs hwf
+
+private theorem emitLoadLocals_binWf (Lyt : WasmLayout) {fpBytesLoc count : Nat}
+    (hgfp : Lyt.gFP < 2 ^ 32) (hmem : Lyt.memStack < 2 ^ 32)
+    (hfp : fpBytesLoc < 2 ^ 32) (hcnt : count < 2 ^ 32) :
+    InstrsBinWf (emitLoadLocals Lyt fpBytesLoc count) := by
+  unfold emitLoadLocals; split
+  · trivial
+  · refine InstrsBinWf_append (by simp [InstrsBinWf, Instr.BinWf, hgfp, hfp])
+      (InstrsBinWf_flatMap fun k hk => by
+        simp only [List.mem_range] at hk
+        simp only [InstrsBinWf, Instr.BinWf, MemArg.BinWf]
+        exact ⟨hfp, ⟨by decide, hmem, by omega⟩, by omega, trivial⟩)
+
+private theorem emitSpillLocals_binWf (Lyt : WasmLayout) {fpBytesLoc count : Nat}
+    (hgfp : Lyt.gFP < 2 ^ 32) (hmem : Lyt.memStack < 2 ^ 32)
+    (hfp : fpBytesLoc < 2 ^ 32) (hcnt : count < 2 ^ 32) :
+    InstrsBinWf (emitSpillLocals Lyt fpBytesLoc count) := by
+  unfold emitSpillLocals; split
+  · trivial
+  · refine InstrsBinWf_append (by simp [InstrsBinWf, Instr.BinWf, hgfp, hfp])
+      (InstrsBinWf_flatMap fun k hk => by
+        simp only [List.mem_range] at hk
+        simp only [InstrsBinWf, Instr.BinWf, MemArg.BinWf]
+        exact ⟨hfp, by omega, ⟨by decide, hmem, by omega⟩, trivial⟩)
+
+private theorem compileCfgBlock_binWf {tab : L.Tab} {Lyt : WasmLayout} {fnTree : L.NTree}
+    {p : L.Prog} {frozenW : List Nat}
+    (hp : ProgWasmWf tab fnTree p) (hLyt : Lyt = layoutOf tab p frozenW)
+    {selfIdx nloc depth : Nat} (hnloc : nloc + 7 < 2 ^ 32) (hdepth : depth + 1 < 2 ^ 32)
+    (blk : CfgBlock) (hblk : CfgBlockBinWf tab fnTree p nloc blk)
+    (hlen : (encodeInstrs (compileCfgBlock tab Lyt fnTree selfIdx nloc depth blk)).length < 2 ^ 32) :
+    InstrsBinWf (compileCfgBlock tab Lyt fnTree selfIdx nloc depth blk) := by
+  have hnbEq : Lyt.nb = tab.nb := by rw [hLyt]; rfl
+  have hnwEq : Lyt.nw = tab.nw := by rw [hLyt]; rfl
+  have hnresEq : Lyt.nres = tab.nres := by rw [hLyt]; rfl
+  have hngEq : Lyt.ng = tab.ng := by rw [hLyt]; rfl
+  have hmems := hp.memsLt; have hglobs := hp.globsLt; have hfns := hp.fnsLt
+  have htotG : Lyt.totalGlobals < 2 ^ 32 := by simp [WasmLayout.totalGlobals, WasmLayout.gSolLen]; omega
+  have hmemStack : Lyt.memStack < 2 ^ 32 := by simp [WasmLayout.memStack]; omega
+  have hfnSG : Lyt.fnStackGrow < 2 ^ 32 := by simp [WasmLayout.fnStackGrow, WasmLayout.wordFnBase]; omega
+  have hgFP : Lyt.gFP < 2 ^ 32 := by simp [WasmLayout.gFP, WasmLayout.gSolLen]; omega
+  have hgSP : Lyt.gSP < 2 ^ 32 := by simp [WasmLayout.gSP, WasmLayout.gSolLen]; omega
+  have hgCurFn : Lyt.gCurFn < 2 ^ 32 := by simp [WasmLayout.gCurFn, WasmLayout.gSolLen]; omega
+  have hgCurPC : Lyt.gCurPC < 2 ^ 32 := by simp [WasmLayout.gCurPC, WasmLayout.gSolLen]; omega
+  have hgAct : Lyt.gAction < 2 ^ 32 := by simp [WasmLayout.gAction, WasmLayout.gSolLen]; omega
+  have hpcLt : nloc + 6 < 2 ^ 32 := by omega
+  have hnlLt : nloc < 2 ^ 32 := by omega
+  cases blk with
+  | atom s nextPC brkPC =>
+    cases brkPC with
+    | none =>
+      simp only [compileCfgBlock, encodeInstrs_append, List.length_append] at hlen ⊢
+      exact InstrsBinWf_append
+        (compileStmt_binWf hp hLyt hpcLt s none hblk (by simp; omega))
+        ⟨trivial, hpcLt, trivial⟩
+    | some bpc =>
+      simp only [compileCfgBlock, encodeInstrs, encodeInstr, encodeBlockType, encodeInstrs_append,
+        List.length_append, List.length_cons, List.length_nil] at hlen ⊢
+      refine ⟨⟨InstrsBinWf_append
+        (compileStmt_binWf hp hLyt hpcLt s (some 0) hblk (by simp; omega))
+        ⟨trivial, hpcLt, by simp [Instr.BinWf], trivial⟩, trivial, hpcLt, trivial⟩, trivial⟩
+  | branch c thenPC elsePC =>
+    exact InstrsBinWf_append (compileCond_binWf hp hLyt hnlLt c hblk)
+      ⟨⟨⟨trivial, hpcLt, trivial⟩, ⟨trivial, hpcLt, trivial⟩⟩, trivial⟩
+  | whileTick hdrPC =>
+    simp [compileCfgBlock, InstrsBinWf, Instr.BinWf, WasmLayout.gFuel, WasmLayout.gStatus, hpcLt]
+  | call calleeIdx calleeNLocals args retPC =>
+    obtain ⟨hargsWf, hargsLen⟩ := hblk
+    simp only [List.all_eq_true] at hargsWf
+    refine InstrsBinWf_append (InstrsBinWf_append
+      (by simp [InstrsBinWf, Instr.BinWf, WasmLayout.gStatus, hgSP, hfnSG])
+      (InstrsBinWf_flatMap fun (e, k) hek => by
+        have heMem : e ∈ args := mem_fst_of_mem_zipIdx args 0 e k hek
+        have hkLt : k < args.length := by
+          obtain ⟨i, hi, heq⟩ := List.getElem_of_mem hek
+          simp only [List.getElem_zipIdx] at heq
+          have : k = i := by simpa using congrArg Prod.snd heq.symm
+          rw [this]; simpa using hi
+        refine InstrsBinWf_append (InstrsBinWf_append
+          (by simp [InstrsBinWf, Instr.BinWf, hgSP])
+          (compileExpr_binWf hp hLyt hnlLt e (hargsWf e heMem)))
+          ?_
+        simp only [InstrsBinWf, Instr.BinWf, MemArg.BinWf]
+        exact ⟨⟨by decide, hmemStack, by omega⟩, trivial⟩))
+      (by simp [InstrsBinWf, Instr.BinWf, MemArg.BinWf, WasmLayout.gFuel, WasmLayout.gStatus,
+        hgSP, hgFP, hgCurFn, hgCurPC, hgAct, hmemStack, hnlLt, hdepth])
+  | recv xs nextPC =>
+    obtain ⟨hxsLen, hxsAll⟩ := hblk
+    simp only [List.all_eq_true, decide_eq_true_eq] at hxsAll
+    simp only [compileCfgBlock]
+    refine InstrsBinWf_append
+      (InstrsBinWf_flatMap fun (x, i) hxi => by
+        have hxMem : x ∈ xs := mem_fst_of_mem_zipIdx xs 0 x i hxi
+        have hxLt : x < nloc := hxsAll x hxMem
+        dsimp only []
+        split
+        · simp only [InstrsBinWf, Instr.BinWf]
+          exact ⟨by show Lyt.gRes i < 2 ^ 32; simp only [WasmLayout.gRes]; omega, Nat.lt_trans hxLt hnlLt, trivial⟩
+        · simp only [InstrsBinWf, Instr.BinWf]
+          exact ⟨trivial, Nat.lt_trans hxLt hnlLt, trivial⟩)
+      ⟨trivial, hpcLt, trivial⟩
+  | exit =>
+    exact InstrsBinWf_append (zeroResFrom_binWf Lyt htotG 0) (by simp [InstrsBinWf, Instr.BinWf])
+
+private theorem compileCfgDispatch_binWf {tab : L.Tab} {Lyt : WasmLayout} {fnTree : L.NTree}
+    {p : L.Prog} {frozenW : List Nat}
+    (hp : ProgWasmWf tab fnTree p) (hLyt : Lyt = layoutOf tab p frozenW)
+    {selfIdx nloc : Nat} (hnloc : nloc + 7 < 2 ^ 32)
+    (blocks : Array CfgBlock) (hblocks : ∀ b ∈ blocks.toList, CfgBlockBinWf tab fnTree p nloc b) :
+    ∀ (span lo hi depth : Nat),
+      hi - lo = span → depth + max span 1 < 2 ^ 32 →
+      (encodeInstrs (compileCfgDispatch tab Lyt fnTree selfIdx nloc blocks lo hi depth)).length < 2 ^ 32 →
+      InstrsBinWf (compileCfgDispatch tab Lyt fnTree selfIdx nloc blocks lo hi depth) := by
+  intro span
+  induction span using Nat.strongRecOn with
+  | ind span ih =>
+    intro lo hi depth hspan hdepth hlen
+    unfold compileCfgDispatch at hlen ⊢
+    by_cases h1 : hi - lo ≤ 1
+    · simp only [h1, ↓reduceDIte] at hlen ⊢
+      cases hget : blocks[lo]? with
+      | none => trivial
+      | some blk =>
+        rw [hget] at hlen
+        have hloLt : lo < blocks.size := (Array.getElem?_eq_some_iff.mp hget).1
+        have hblkMem : blk ∈ blocks.toList := by
+          rw [Array.mem_toList_iff]
+          have := (Array.getElem?_eq_some_iff.mp hget).2
+          rw [← this]; exact Array.getElem_mem hloLt
+        exact compileCfgBlock_binWf hp hLyt hnloc (by omega) blk (hblocks blk hblkMem) hlen
+    · simp only [h1, ↓reduceDIte] at hlen ⊢
+      have hlenThn : (encodeInstrs (compileCfgDispatch tab Lyt fnTree selfIdx nloc blocks lo (lo + (hi - lo) / 2) (depth + 1))).length < 2 ^ 32 := by
+        simp only [encodeInstrs, encodeInstr, encodeBlockType, List.length_append, List.length_cons,
+          List.length_nil] at hlen
+        split at hlen <;> simp only [List.length_append, List.length_cons, List.length_nil] at hlen <;> omega
+      have hlenEls : (encodeInstrs (compileCfgDispatch tab Lyt fnTree selfIdx nloc blocks (lo + (hi - lo) / 2) hi (depth + 1))).length < 2 ^ 32 := by
+        simp only [encodeInstrs, encodeInstr, encodeBlockType, List.length_append, List.length_cons,
+          List.length_nil] at hlen
+        split at hlen
+        · rename_i he
+          have := List.isEmpty_iff.mp he; rw [this]; decide
+        · simp only [List.length_append, List.length_cons, List.length_nil] at hlen; omega
+      exact ⟨by show nloc + 6 < 2 ^ 32; omega, trivial, trivial,
+        ⟨ih (lo + (hi - lo) / 2 - lo) (by omega) lo (lo + (hi - lo) / 2) (depth + 1) rfl (by omega) hlenThn,
+         ih (hi - (lo + (hi - lo) / 2)) (by omega) (lo + (hi - lo) / 2) hi (depth + 1) rfl (by omega) hlenEls⟩, trivial⟩
+
 /-! ## `InstrsBinWf` for the 7 driver functions -/
 
 private theorem emitDeclineRet_binWf (Lyt : WasmLayout) :
@@ -773,7 +1034,7 @@ private theorem emitInitLoadMem_binWf {tab : L.Tab} {Lyt : WasmLayout} {fnTree :
 private theorem emitRunCheck_binWf {tab : L.Tab} {Lyt : WasmLayout} {fnTree : L.NTree}
     {p : L.Prog} {cfg : DriverConfig}
     (hp : ProgWasmWf tab fnTree p) (hcfg : DriverCfgWf tab fnTree p cfg)
-    (hLyt : Lyt = driverLayout tab p cfg) {checkIdx : Nat} (hck : checkIdx < p.length) (mv : UInt64) :
+    (hLyt : Lyt = driverLayout tab p cfg) {checkIdx : Nat} (_hck : checkIdx < p.length) (mv : UInt64) :
     InstrsBinWf (Driver.emitRunCheck Lyt cfg checkIdx mv) := by
   have hnbEq : Lyt.nb = tab.nb := by rw [hLyt]; rfl
   have hnwEq : Lyt.nw = tab.nw := by rw [hLyt]; rfl
@@ -781,8 +1042,8 @@ private theorem emitRunCheck_binWf {tab : L.Tab} {Lyt : WasmLayout} {fnTree : L.
   have hngEq : Lyt.ng = tab.ng := by rw [hLyt]; rfl
   have hglobs := hp.globsLt; have hfns := hp.fnsLt; have hmode := hcfg.modeLt
   simp only [Driver.emitRunCheck, InstrsBinWf, Instr.BinWf, WasmLayout.gVar, WasmLayout.gStatus,
-    WasmLayout.gErrcode, WasmLayout.gFuel, WasmLayout.fnOfL, WasmLayout.helperCount, WasmLayout.wordFnBase]
-  refine ⟨trivial, by omega, trivial, by decide, trivial, by decide, trivial, by decide, by omega, trivial⟩
+    WasmLayout.gErrcode, WasmLayout.gFuel, WasmLayout.fnTrampoline, WasmLayout.wordFnBase]
+  refine ⟨trivial, by omega, trivial, by decide, trivial, by decide, trivial, by decide, trivial, by omega, trivial⟩
 
 private theorem InstrsBinWf_append_iff {xs ys : List Instr} :
     InstrsBinWf (xs ++ ys) ↔ InstrsBinWf xs ∧ InstrsBinWf ys := by
@@ -980,19 +1241,23 @@ theorem compileCheckerModule_binWf {tab : L.Tab} {fnTree : L.NTree} {p : L.Prog}
   have hromEq : Lyt.romLen = tab.rom.length := tab.romLen_eq
   have hnFnsEq : Lyt.nFns = p.length := rfl
   have hmpEq : Lyt.maxParams = progMaxParams p := rfl
-  obtain ⟨htSec, hfSec, hmSec, hgSec, heSec, hcSec, hdSec⟩ := module_secLens_of_length hlen
+  obtain ⟨htSec, hfSec, htabSec, hmSec, hgSec, heSec, helemSec, hcSec, hdSec⟩ := module_secLens_of_length hlen
   have hmems := hp.memsLt; have hglobs := hp.globsLt; have hfns := hp.fnsLt
   have hmp := hp.maxParamsLt; have hrom := hp.romLt
   have hmodDef : compileCheckerModule tab fnTree p cfg =
       { types := Lyt.typeSection
-        funcs := Lyt.helperFuncs ++ compileProgFns tab Lyt fnTree p ++ Driver.driverFuncs tab Lyt cfg checkIdx
+        funcs := Lyt.helperFuncs ++ compileProgFnsIter tab Lyt fnTree (progNLocals p) cfg.directRank p ++
+          Driver.driverFuncs tab Lyt cfg checkIdx
+        tables := Lyt.tableSection
         mems := Lyt.memSection
         globals := Lyt.globalSection
         exports := Driver.checkerExports tab Lyt cfg
+        elems := Lyt.elemSection
         data := Driver.romDataSegs tab Lyt } := by
     simp only [compileCheckerModule, hckIdx]; rfl
   have hcodeSec : (encodeVec encodeCode
-      (Lyt.helperFuncs ++ compileProgFns tab Lyt fnTree p ++ Driver.driverFuncs tab Lyt cfg checkIdx)).length < 2 ^ 32 := by
+      (Lyt.helperFuncs ++ compileProgFnsIter tab Lyt fnTree (progNLocals p) cfg.directRank p ++
+        Driver.driverFuncs tab Lyt cfg checkIdx)).length < 2 ^ 32 := by
     simpa only [hmodDef] using hcSec
   refine {
     typesLen := by
@@ -1018,11 +1283,12 @@ theorem compileCheckerModule_binWf {tab : L.Tab} {fnTree : L.NTree} {p : L.Prog}
     funcsLen := by
       rw [hmodDef]
       simp only [List.length_append, WasmLayout.helperFuncs_length, WasmLayout.helperCount,
-        WasmLayout.wordFnBase, compileProgFns, List.length_map, Driver.driverFuncs_length]
+        WasmLayout.wordFnBase, compileProgFnsIter_length, Driver.driverFuncs_length]
       omega
     funcsWf := by
       intro f hf
-      have hf' : f ∈ Lyt.helperFuncs ++ compileProgFns tab Lyt fnTree p ++ Driver.driverFuncs tab Lyt cfg checkIdx := by
+      have hf' : f ∈ Lyt.helperFuncs ++ compileProgFnsIter tab Lyt fnTree (progNLocals p) cfg.directRank p ++
+          Driver.driverFuncs tab Lyt cfg checkIdx := by
         simpa only [hmodDef] using hf
       have hblen := encodeCode_body_lt_of_encodeVec hf' hcodeSec
       simp only [List.mem_append] at hf'
@@ -1038,23 +1304,70 @@ theorem compileCheckerModule_binWf {tab : L.Tab} {fnTree : L.NTree} {p : L.Prog}
               simp [Wasm.localCount]; omega
             | cons _ _ => simp [hfl] at h2
         exact ⟨h1, by omega, h3, hlc, h4, hblen⟩
-      · simp only [compileProgFns, List.mem_map] at hP
-        obtain ⟨⟨fn, fd⟩, hmem, rfl⟩ := hP
+      · simp only [compileProgFnsIter, List.mem_map] at hP
+        obtain ⟨⟨⟨fn, fd⟩, idx⟩, hmemZ, rfl⟩ := hP
+        have hmem : (fn, fd) ∈ p := mem_fst_of_mem_zipIdx p 0 (fn, fd) idx hmemZ
         have hfw := hp.allFns fn fd hmem
         simp only [fnWf, Bool.and_eq_true, decide_eq_true_eq] at hfw
-        obtain ⟨⟨hnpLe, hnlLt⟩, hsw⟩ := hfw
+        obtain ⟨⟨hnpLe, hnlCap⟩, hsw⟩ := hfw
+        have hcapW : capWords = 2 ^ 31 := rfl
+        have hnlLt7 : fd.nlocals + 7 < 2 ^ 32 := by omega
+        have hnlLt6 : fd.nlocals + 6 < 2 ^ 32 := by omega
         have hnpMp := progMaxParams_ge_mem hmem
-        have hbodyLen : (encodeInstrs (compileStmt tab Lyt fnTree fd.nlocals none fd.body)).length < 2 ^ 32 := by
-          simp only [compileFn, encodeInstrs_append, List.length_append] at hblen
-          omega
-        refine ⟨by simp [compileFn, WasmLayout.tyVoid]; omega,
-          by simp [compileFn],
-          fun q hq => by simp [compileFn] at hq; subst hq; omega,
-          by simp [compileFn, Wasm.localCount]; omega,
-          InstrsBinWf_append
-            (compileStmt_binWf hp hLyt hnlLt fd.body none hsw (by simpa using hbodyLen))
-            (zeroResFrom_binWf Lyt (by simp [WasmLayout.totalGlobals, WasmLayout.gBufPhase, WasmLayout.gSolLen]; omega) 0),
-          hblen⟩
+        unfold compileOneFn at hblen ⊢
+        by_cases hdir : 0 < cfg.directRank.getD idx 0
+        · simp only [hdir, ↓reduceIte] at hblen ⊢
+          have hbodyLen : (encodeInstrs (compileStmt tab Lyt fnTree fd.nlocals none fd.body)).length < 2 ^ 32 := by
+            simp only [compileFn, encodeInstrs_append, List.length_append] at hblen
+            omega
+          refine ⟨by simp [compileFn, WasmLayout.tyVoid]; omega,
+            by simp [compileFn],
+            fun q hq => by simp [compileFn] at hq; subst hq; omega,
+            by simp [compileFn, Wasm.localCount]; omega,
+            InstrsBinWf_append
+              (compileStmt_binWf hp hLyt hnlLt6 fd.body none hsw (by simpa using hbodyLen))
+              (zeroResFrom_binWf Lyt (by simp [WasmLayout.totalGlobals, WasmLayout.gSolLen]; omega) 0),
+            hblen⟩
+        · simp only [hdir, ↓reduceIte] at hblen ⊢
+          have hrank0 : cfg.directRank.getD idx 0 = 0 := by omega
+          have hnc : stmtNodeCount fd.body < 2 ^ 30 := by
+            have hrw := hcfg.rankWf
+            simp only [directRankWf, List.all_eq_true] at hrw
+            have hfn := hrw ((fn, fd), idx) hmemZ
+            simp only [fnDirectRankWf, beq_iff_eq, hrank0, ↓reduceIte, decide_eq_true_eq] at hfn
+            exact hfn
+          have hszLe : (lowerFnToCfg fnTree (progNLocals p) cfg.directRank fd).2.size ≤ 1 + 2 * stmtNodeCount fd.body :=
+            lowerFnToCfg_size_le fnTree (progNLocals p) cfg.directRank fd
+          have hblksWf : ∀ b ∈ (lowerFnToCfg fnTree (progNLocals p) cfg.directRank fd).2.toList, CfgBlockBinWf tab fnTree p fd.nlocals b :=
+            lowerStmtToCfg_blocks_binWf hp cfg.directRank fd.nlocals fd.body 0 none #[.exit]
+              (fun b hb => by simp at hb; subst hb; trivial) hsw
+          have hdispLen : (encodeInstrs (compileCfgDispatch tab Lyt fnTree idx fd.nlocals
+              (lowerFnToCfg fnTree (progNLocals p) cfg.directRank fd).2 0
+              (lowerFnToCfg fnTree (progNLocals p) cfg.directRank fd).2.size 0)).length < 2 ^ 32 := by
+            simp only [compileCfgFn, encodeInstrs_append, encodeInstrs, encodeInstr, encodeBlockType,
+              List.length_append, List.length_cons, List.length_nil] at hblen
+            split at hblen <;> simp only [List.length_append, List.length_cons, List.length_nil] at hblen <;> omega
+          have hgFP : Lyt.gFP < 2 ^ 32 := by simp [WasmLayout.gFP, WasmLayout.gSolLen]; omega
+          have hgSP : Lyt.gSP < 2 ^ 32 := by simp [WasmLayout.gSP, WasmLayout.gSolLen]; omega
+          have hgCurPC : Lyt.gCurPC < 2 ^ 32 := by simp [WasmLayout.gCurPC, WasmLayout.gSolLen]; omega
+          have hmemStack : Lyt.memStack < 2 ^ 32 := by simp [WasmLayout.memStack]; omega
+          refine ⟨by simp [compileCfgFn, WasmLayout.tyVoid],
+            by simp [compileCfgFn],
+            fun q hq => by simp [compileCfgFn] at hq; subst hq; omega,
+            by simp [compileCfgFn, Wasm.localCount]; omega, ?_, hblen⟩
+          simp only [compileCfgFn]
+          refine InstrsBinWf_append (InstrsBinWf_append ?_
+            (emitSpillLocals_binWf Lyt hgFP hmemStack (by omega) (by omega)))
+            (by simp [InstrsBinWf, Instr.BinWf, hgSP, hgFP, show fd.nlocals < 2 ^ 32 by omega, show fd.nlocals + 1 < 2 ^ 32 by omega])
+          refine ⟨hgCurPC, trivial,
+            ⟨InstrsBinWf_append (emitLoadLocals_binWf Lyt hgFP hmemStack (by omega) (by omega)) ⟨trivial, hnlLt6, trivial⟩,
+             InstrsBinWf_append (emitLoadLocals_binWf Lyt hgFP hmemStack (by omega) (by omega)) ⟨hgCurPC, hnlLt6, trivial⟩⟩,
+            ⟨InstrsBinWf_append
+                (compileCfgDispatch_binWf hp hLyt hnlLt7 _ hblksWf
+                  (lowerFnToCfg fnTree (progNLocals p) cfg.directRank fd).2.size 0
+                  (lowerFnToCfg fnTree (progNLocals p) cfg.directRank fd).2.size 0
+                  (by omega) (by omega) hdispLen)
+                ⟨by simp [Instr.BinWf], trivial⟩, trivial⟩, trivial⟩
       · obtain ⟨h1, h2, h3, h4⟩ := driverFuncs_binWf hp hcfg hLyt hckLt f hD
         have hlc : Wasm.localCount f.locals < 2 ^ 32 := by
           cases hfl : f.locals with
@@ -1068,6 +1381,17 @@ theorem compileCheckerModule_binWf {tab : L.Tab} {fnTree : L.NTree} {p : L.Prog}
         exact ⟨h1, by omega, h3, hlc, h4, hblen⟩
     fnSecLen := hfSec
     codeSecLen := hcSec
+    tablesLen := by
+      rw [hmodDef]; simp [WasmLayout.tableSection]
+    tablesWf := by
+      rw [hmodDef]
+      intro lim hlim
+      simp only [WasmLayout.tableSection, List.mem_singleton] at hlim
+      subst hlim
+      refine ⟨rfl, ?_, fun mx hmx => ?_⟩
+      · simp; omega
+      · cases hmx; simp; omega
+    tablesSecLen := htabSec
     memsLen := by
       rw [hmodDef]
       show Lyt.memSection.length < 2 ^ 32
@@ -1079,11 +1403,12 @@ theorem compileCheckerModule_binWf {tab : L.Tab} {fnTree : L.NTree} {p : L.Prog}
       intro lim hlim
       simp only [WasmLayout.memSection, List.mem_append, List.mem_replicate,
         List.mem_cons, List.not_mem_nil, or_false] at hlim
-      rcases hlim with ⟨_, rfl⟩ | rfl | rfl | rfl
+      rcases hlim with ⟨_, rfl⟩ | rfl | rfl | rfl | rfl
       · exact ⟨by decide, fun mx hmx => by cases hmx; decide⟩
       · have hmb : maxByteLen = 2 ^ 34 := rfl
         have hrp : Lyt.romPages < 2 ^ 64 := by simp only [WasmLayout.romPages]; omega
         exact ⟨hrp, fun mx hmx => by cases hmx; exact hrp⟩
+      · exact ⟨by decide, fun mx hmx => by cases hmx; decide⟩
       · exact ⟨by decide, fun mx hmx => by cases hmx; decide⟩
       · exact ⟨by decide, fun mx hmx => by cases hmx; decide⟩
     memsSecLen := hmSec
@@ -1113,6 +1438,19 @@ theorem compileCheckerModule_binWf {tab : L.Tab} {fnTree : L.NTree} {p : L.Prog}
         WasmLayout.memBuf, WasmLayout.gStatus, WasmLayout.gErrcode]
       all_goals omega
     exportsSecLen := heSec
+    elemsLen := by
+      rw [hmodDef]; simp [WasmLayout.elemSection]
+    elemsWf := by
+      rw [hmodDef]
+      intro e he
+      simp only [WasmLayout.elemSection, List.mem_singleton] at he
+      subst he
+      refine ⟨by simp, by simp; omega, fun fnIdx hfn => ?_⟩
+      simp only [List.mem_map, List.mem_range] at hfn
+      obtain ⟨i, hi, rfl⟩ := hfn
+      simp only [WasmLayout.fnOfL, WasmLayout.helperCount, WasmLayout.wordFnBase]
+      omega
+    elemsSecLen := helemSec
     dataLen := by
       rw [hmodDef]
       show (Driver.romDataSegs tab Lyt).length < 2 ^ 32

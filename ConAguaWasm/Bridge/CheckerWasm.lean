@@ -37,7 +37,8 @@ namespace ConAguaWasm.Bridge
 open ConAguaWasm.Wasm ConAguaWasm.Compiler
 
 set_option maxRecDepth 200000 in
-wasm_code_assemble checkerWasm : L.Checker.checkerTab checkerLayout checkerFnTree L.Checker.checkerProgI
+wasm_code_assemble checkerWasm : L.Checker.checkerTab checkerLayout checkerFnTree
+  checkerNLocals checkerDirectRank L.Checker.checkerProgI
   [0, 194, 348, 557, 715, 840, 1004, 1070, 1204, 1354, 1372, 1521, 1650, 1770, 1908, 1936, 1964, 1992, 2021]
 
 private theorem checkerUserBytes_len :
@@ -45,7 +46,7 @@ private theorem checkerUserBytes_len :
       checkerWasm.part4, checkerWasm.part5, checkerWasm.part6, checkerWasm.part7,
       checkerWasm.part8, checkerWasm.part9, checkerWasm.part10, checkerWasm.part11,
       checkerWasm.part12, checkerWasm.part13, checkerWasm.part14, checkerWasm.part15,
-      checkerWasm.part16, checkerWasm.part17].flatten).length = 906267 := by
+      checkerWasm.part16, checkerWasm.part17].flatten).length = 1691695 := by
   simp only [List.flatten_cons, List.flatten_nil, List.length_append, List.length_nil,
     checkerWasm.part0_len, checkerWasm.part1_len, checkerWasm.part2_len, checkerWasm.part3_len,
     checkerWasm.part4_len, checkerWasm.part5_len, checkerWasm.part6_len, checkerWasm.part7_len,
@@ -61,11 +62,11 @@ theorem checkerWasmList_eq : checkerWasmList = Wasm.encodeModule checkerModule :
         checkerWasm.part8, checkerWasm.part9, checkerWasm.part10, checkerWasm.part11,
         checkerWasm.part12, checkerWasm.part13, checkerWasm.part14, checkerWasm.part15,
         checkerWasm.part16, checkerWasm.part17].flatten).length +
-      checkerWasm.drivers.length = 1038419 := by
+      checkerWasm.drivers.length = 1824163 := by
     rw [checkerWasm.helpers_len, checkerUserBytes_len, checkerWasm.drivers_len]
     decide +kernel
   have henc := encodeModule_compileCheckerModule_split
-    checkerLayout_eq checkerParamArity_eq checkerCheckIdx_eq checkerTab_rom_isEmpty
+    checkerLayout_eq checkerParamArity_eq checkerNLocals_eq checkerCheckIdx_eq checkerTab_rom_isEmpty
     checkerWasm_helpers_eq checkerWasm_userCode_eq checkerWasm_drivers_eq
     hcodeLen checkerWasm_hdr_eq checkerWasm_dataHdr_eq checkerWasm_rom_eq
   change checkerWasmList = Wasm.encodeModule (compileCheckerModule L.Checker.checkerTab checkerFnTree L.Checker.checkerProgI checkerDriverConfig)
@@ -76,7 +77,7 @@ theorem checkerWasmList_eq : checkerWasmList = Wasm.encodeModule checkerModule :
 theorem checkerWasmBytes_eq : checkerWasmBytes = Wasm.encodeModuleBytes checkerModule := by
   simp only [checkerWasmBytes, Wasm.encodeModuleBytes, checkerWasmList_eq]
 
-theorem checkerWasmList_len : checkerWasmList.length = 1073073 := by
+theorem checkerWasmList_len : checkerWasmList.length = 1862910 := by
   simp only [checkerWasmList, List.flatten_cons, List.flatten_nil, List.length_append, List.length_nil,
     checkerWasm.hdr_len, checkerWasm.helpers_len,
     checkerWasm.part0_len, checkerWasm.part1_len, checkerWasm.part2_len, checkerWasm.part3_len,

@@ -406,6 +406,57 @@ theorem Arr64Rel.initZero (n : Nat) (hn : n ≤ capWords) :
   · intro i _ hlt; simp at hlt
   · intro i hi _; simp
 
+/-- Trampoline store invariants: `memStack` is a valid `memory64` (max `capPages`),
+    globals `gFP .. gAction` hold `i64` values, and `table 0` maps `0 .. nFns - 1` to `fnOfL`. -/
+structure TrampStoreWf (Lyt : WasmLayout) (st : Store) : Prop where
+  stackMem : ∃ mem, st.mems[Lyt.memStack]? = some mem ∧
+    mem.Wf ∧ mem.is64 = true ∧ mem.max = some capPages ∧ mem.pages ≤ capPages
+  trampGlobs : ∀ g, Lyt.gFP ≤ g → g < Lyt.totalGlobals → ∃ v, st.globals[g]? = some (.i64 v)
+  tablesEq : st.tables = #[((List.range Lyt.nFns).map (fun i => some (Lyt.fnOfL i))).toArray]
+
+/-- Frame preservation for the trampoline subsystem (satisfied by all helpers, expressions,
+    and direct statements, which never touch `memStack`, `gFP .. gAction`, or `tables`). -/
+structure TrampFrame (Lyt : WasmLayout) (st st' : Store) : Prop where
+  stackMemEq : st'.mems[Lyt.memStack]? = st.mems[Lyt.memStack]?
+  trampGlobsEq : ∀ g, Lyt.gFP ≤ g → g < Lyt.totalGlobals → st'.globals[g]? = st.globals[g]?
+  tablesEq : st'.tables = st.tables
+
+theorem TrampFrame.refl (Lyt : WasmLayout) (st : Store) : TrampFrame Lyt st st :=
+  ⟨rfl, fun _ _ _ => rfl, rfl⟩
+
+theorem TrampFrame.trans {Lyt : WasmLayout} {st1 st2 st3 : Store}
+    (h1 : TrampFrame Lyt st1 st2) (h2 : TrampFrame Lyt st2 st3) :
+    TrampFrame Lyt st1 st3 :=
+  ⟨h2.stackMemEq.trans h1.stackMemEq,
+   fun g hg1 hg2 => (h2.trampGlobsEq g hg1 hg2).trans (h1.trampGlobsEq g hg1 hg2),
+   h2.tablesEq.trans h1.tablesEq⟩
+
+theorem TrampStoreWf.of_frame {Lyt : WasmLayout} {st st' : Store}
+    (hw : TrampStoreWf Lyt st) (hf : TrampFrame Lyt st st') : TrampStoreWf Lyt st' where
+  stackMem := by rw [hf.stackMemEq]; exact hw.stackMem
+  trampGlobs := fun g h1 h2 => by rw [hf.trampGlobsEq g h1 h2]; exact hw.trampGlobs g h1 h2
+  tablesEq := hf.tablesEq.trans hw.tablesEq
+
+theorem TrampStoreWf.of_setGlob_lt {Lyt : WasmLayout} {st : Store}
+    (hw : TrampStoreWf Lyt st) {idx : Nat} (hlt : idx < st.globals.size) (v : Val)
+    (hidx : idx < Lyt.gFP) :
+    TrampStoreWf Lyt { st with globals := st.globals.set idx v hlt } where
+  stackMem := hw.stackMem
+  trampGlobs := fun g h1 h2 => by
+    simp only [Array.getElem?_set_ne hlt (show idx ≠ g by omega)]
+    exact hw.trampGlobs g h1 h2
+  tablesEq := hw.tablesEq
+
+theorem TrampStoreWf.of_setMem_ne {Lyt : WasmLayout} {st : Store}
+    (hw : TrampStoreWf Lyt st) {idx : Nat} (hlt : idx < st.mems.size) (m : MemInst)
+    (hidx : idx ≠ Lyt.memStack) :
+    TrampStoreWf Lyt { st with mems := st.mems.set idx m hlt } where
+  stackMem := by
+    simp only [Array.getElem?_set_ne hlt hidx]
+    exact hw.stackMem
+  trampGlobs := hw.trampGlobs
+  tablesEq := hw.tablesEq
+
 /-- Full store relation between `L.Mem` and `Wasm.Store` (when `gStatus = 0`). -/
 structure MemRel (tab : L.Tab) (Lyt : WasmLayout) (frozenRO : Bool) (m : L.Mem) (st : Store) : Prop where
   memsSize : st.mems.size = Lyt.totalMems
@@ -428,8 +479,9 @@ structure MemRel (tab : L.Tab) (Lyt : WasmLayout) (frozenRO : Bool) (m : L.Mem) 
   extraGlobsTy : (∃ v, st.globals[Lyt.gSolLen]? = some (.i64 v)) ∧
                  (∃ v, st.globals[Lyt.gBufLen]? = some (.i64 v)) ∧
                  (∃ v, st.globals[Lyt.gBufPhase]? = some (.i64 v))
+  trampWf : TrampStoreWf Lyt st
 
-/-- Extra frame properties preserved by EVERY compiled L instruction. -/
+/-- Extra frame properties preserved by EVERY compiled L instruction and trampoline run. -/
 structure LFrame (tab : L.Tab) (Lyt : WasmLayout) (frozenRO : Bool)
     (m m' : L.Mem) (st st' : Store) : Prop where
   lensEq : ∀ p < Lyt.nb + Lyt.nw, st'.globals[Lyt.gLen p]? = st.globals[Lyt.gLen p]?
@@ -466,17 +518,34 @@ theorem LFrame.trans {tab : L.Tab} {Lyt : WasmLayout} {frozenRO : Bool}
       fun s hs hfw => ((h2.frozenKept hf).2 s hs hfw).trans ((h1.frozenKept hf).2 s hs hfw)⟩⟩
 
 /-- Local variable relation: L locals `[0, nloc)` match Wasm locals `[0, nloc)`,
-    and all `nloc + 6` locals in the Wasm frame have type `i64`. -/
+    at least `nloc + 6` locals exist (`nloc + 6` in direct `compileFn`, `nloc + 7` in `compileCfgFn`),
+    and all locals in the Wasm frame have type `i64`. -/
 structure LocRel (nloc : Nat) (loc : L.Locals) (locs : Array Val) : Prop where
-  sizeEq : locs.size = nloc + 6
+  sizeGe : nloc + 6 ≤ locs.size
   allI64 : ∀ i (hi : i < locs.size), ∃ w, locs[i] = .i64 w
   agree : ∀ x < nloc, locs[x]? = some (.i64 (loc x))
+
+/-- Agreement of all Wasm locals at index `≥ nloc + 6` (preserves `pcLoc = nloc + 6` in `compileCfgFn`). -/
+def LocsAboveEq (nloc : Nat) (locs locs' : Array Val) : Prop :=
+  locs'.size = locs.size ∧ ∀ k, nloc + 6 ≤ k → locs'[k]? = locs[k]?
+
+theorem LocsAboveEq.refl (nloc : Nat) (locs : Array Val) : LocsAboveEq nloc locs locs :=
+  ⟨rfl, fun _ _ => rfl⟩
+
+theorem LocsAboveEq.trans {nloc : Nat} {a b c : Array Val}
+    (h1 : LocsAboveEq nloc a b) (h2 : LocsAboveEq nloc b c) : LocsAboveEq nloc a c :=
+  ⟨h2.1.trans h1.1, fun k hk => (h2.2 k hk).trans (h1.2 k hk)⟩
+
+theorem LocsAboveEq.set_lt {nloc : Nat} {locs : Array Val} {x : Nat} (hx : x < nloc + 6)
+    (hlt : x < locs.size) (v : Val) :
+    LocsAboveEq nloc locs (locs.set x v hlt) :=
+  ⟨by simp, fun k hk => Array.getElem?_set_ne hlt (by omega)⟩
 
 theorem LocRel.setLoc {nloc : Nat} {loc : L.Locals} {locs : Array Val}
     (h : LocRel nloc loc locs) {x : L.Var} (hx : x < nloc) (v : L.Word) :
     LocRel nloc (fun y => if y = x then v else loc y)
-      (locs.set x (.i64 v) (Nat.lt_of_lt_of_le hx (by rw [h.sizeEq]; exact Nat.le_add_right _ _))) := by
-  have hsz := h.sizeEq
+      (locs.set x (.i64 v) (Nat.lt_of_lt_of_le (Nat.lt_of_lt_of_le hx (Nat.le_add_right _ _)) h.sizeGe)) := by
+  have hsz := h.sizeGe
   have hxn : x < nloc := hx
   refine ⟨by simp [hsz], ?_, ?_⟩
   · intro i hi
@@ -497,8 +566,8 @@ theorem LocRel.setLoc {nloc : Nat} {loc : L.Locals} {locs : Array Val}
 
 theorem LocRel.setScratch {nloc : Nat} {loc : L.Locals} {locs : Array Val}
     (h : LocRel nloc loc locs) {s : Nat} (hlo : nloc ≤ s) (hhi : s < nloc + 6) (v : L.Word) :
-    LocRel nloc loc (locs.set s (.i64 v) (by have := h.sizeEq; omega)) := by
-  have hsz := h.sizeEq
+    LocRel nloc loc (locs.set s (.i64 v) (by have := h.sizeGe; omega)) := by
+  have hsz := h.sizeGe
   refine ⟨by simp [hsz], ?_, ?_⟩
   · intro i hi
     by_cases his : i = s

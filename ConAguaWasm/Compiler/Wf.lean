@@ -1,4 +1,4 @@
-import ConAguaWasm.Compiler.Compile
+import ConAguaWasm.Compiler.IterCfg
 import ConAguaWasm.Wasm.Roundtrip
 
 /-!
@@ -139,7 +139,7 @@ def stmtWf (tab : L.Tab) (fnTree : L.NTree) (paramArity : Array Nat) (nloc : Nat
 
 def fnWf (tab : L.Tab) (fnTree : L.NTree) (paramArity : Array Nat) (fd : L.FunDecl) : Bool :=
   decide (fd.nparams ≤ fd.nlocals) &&
-  decide (fd.nlocals + 6 < 2 ^ 32) &&
+  decide (3 + fd.nlocals ≤ capWords) &&
   stmtWf tab fnTree paramArity fd.nlocals fd.body
 
 /-- Parameter arity array of a program `p`. -/
@@ -154,9 +154,9 @@ theorem progParamArity_getElem? (p : L.Prog) (i : Nat) :
 structure ProgWasmWf (tab : L.Tab) (fnTree : L.NTree) (p : L.Prog) : Prop where
   treeEq : fnIdxTree p = some fnTree
   romLt : tab.rom.length < maxByteLen
-  memsLt : tab.nb + tab.nw + 3 < 2 ^ 32
-  globsLt : 4 + tab.nres + tab.ng + tab.nb + tab.nw + 3 < 2 ^ 32
-  fnsLt : 5 + 3 * tab.nb + 11 * tab.nw + p.length + 7 < 2 ^ 32
+  memsLt : tab.nb + tab.nw + 4 < 2 ^ 32
+  globsLt : 4 + tab.nres + tab.ng + tab.nb + tab.nw + 8 < 2 ^ 32
+  fnsLt : 5 + 3 * tab.nb + 11 * tab.nw + 2 + p.length + 7 < 2 ^ 32
   maxParamsLt : progMaxParams p + 6 < 2 ^ 32
   allFns : ∀ f fd, (f, fd) ∈ p → fnWf tab fnTree (progParamArity p) fd = true
 
@@ -192,6 +192,44 @@ theorem progMaxParams_ge_mem {p : L.Prog} {f : L.FnName} {fd : L.FunDecl} (h : (
       | nil => intro a; exact Nat.le_refl _
       | cons _ t' ih' => intro a; simp only [List.foldl_cons]; exact Nat.le_trans (Nat.le_max_left _ _) (ih' _)
     · exact ih _ htl
+
+theorem progMaxLocals_ge_mem {p : L.Prog} {f : L.FnName} {fd : L.FunDecl} (h : (f, fd) ∈ p) :
+    fd.nlocals ≤ progMaxLocals p := by
+  unfold progMaxLocals
+  suffices ∀ (l : L.Prog) (acc : Nat), (f, fd) ∈ l →
+      fd.nlocals ≤ l.foldl (fun a (_, d) => max a d.nlocals) acc by
+    exact this p 0 h
+  intro l
+  induction l with
+  | nil => intro _ hm; cases hm
+  | cons hd tl ih =>
+    intro acc hm
+    simp only [List.foldl_cons]
+    rcases List.mem_cons.mp hm with rfl | htl
+    · suffices ∀ (l' : L.Prog) (a : Nat), a ≤ l'.foldl (fun x (_, d) => max x d.nlocals) a by
+        exact Nat.le_trans (Nat.le_max_right _ _) (this tl _)
+      intro l'
+      induction l' with
+      | nil => intro a; exact Nat.le_refl _
+      | cons _ t' ih' => intro a; simp only [List.foldl_cons]; exact Nat.le_trans (Nat.le_max_left _ _) (ih' _)
+    · exact ih _ htl
+
+theorem progMaxLocals_le {p : L.Prog} {bound : Nat}
+    (h : ∀ f fd, (f, fd) ∈ p → fd.nlocals ≤ bound) : progMaxLocals p ≤ bound := by
+  unfold progMaxLocals
+  suffices ∀ (l : L.Prog) (acc : Nat), acc ≤ bound →
+      (∀ f fd, (f, fd) ∈ l → fd.nlocals ≤ bound) →
+      l.foldl (fun a (_, d) => max a d.nlocals) acc ≤ bound by
+    exact this p 0 (Nat.zero_le _) h
+  intro l
+  induction l with
+  | nil => intro acc hacc _; exact hacc
+  | cons hd tl ih =>
+    intro acc hacc hall
+    simp only [List.foldl_cons]
+    apply ih
+    · exact Nat.max_le.mpr ⟨hacc, hall hd.1 hd.2 List.mem_cons_self⟩
+    · intro f fd hf; exact hall f fd (List.mem_cons_of_mem _ hf)
 
 /-- Helper lemma: `fnIdxTree` lookup resolves to an element of `p` with matching arity. -/
 theorem fnTree_find_spec {p : L.Prog} {fnTree : L.NTree}

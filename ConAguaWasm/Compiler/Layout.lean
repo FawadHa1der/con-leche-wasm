@@ -38,6 +38,7 @@ structure WasmLayout where
   romLen : Nat
   nFns : Nat
   maxParams : Nat
+  maxLocals : Nat := 0
   /-- Word-array indices (`0 .. nw - 1`) that become read-only when `gFrozenRO ≠ 0` (parallel phase B). -/
   frozenW : List Nat := []
   deriving Repr, DecidableEq, Inhabited
@@ -45,6 +46,10 @@ structure WasmLayout where
 /-- Compute maximum parameter count across a program (at least 4 for helper/driver signatures). -/
 def progMaxParams (p : L.Prog) : Nat :=
   p.foldl (fun acc (_, fd) => max acc fd.nparams) 4
+
+/-- Compute maximum local variable count across a program. -/
+def progMaxLocals (p : L.Prog) : Nat :=
+  p.foldl (fun acc (_, fd) => max acc fd.nlocals) 0
 
 /-- Build the `WasmLayout` for `(tab, prog)` and optional frozen word-array indices. -/
 def layoutOf (tab : L.Tab) (p : L.Prog) (frozenW : List Nat := []) : WasmLayout where
@@ -55,6 +60,7 @@ def layoutOf (tab : L.Tab) (p : L.Prog) (frozenW : List Nat := []) : WasmLayout 
   romLen := tab.romLen
   nFns := p.length
   maxParams := progMaxParams p
+  maxLocals := progMaxLocals p
   frozenW := frozenW
 
 namespace WasmLayout
@@ -78,8 +84,11 @@ def memSol : Nat := Lyt.nb + Lyt.nw + 1
 /-- Linear memory holding the frozen buffer in parallel (`ca_check_b`) mode. -/
 def memBuf : Nat := Lyt.nb + Lyt.nw + 2
 
+/-- Dedicated 16 GiB Wasm64 linear memory holding explicit activation frames for iterative execution. -/
+def memStack : Nat := Lyt.nb + Lyt.nw + 3
+
 /-- Total number of linear memories in the Wasm module. -/
-def totalMems : Nat := Lyt.nb + Lyt.nw + 3
+def totalMems : Nat := Lyt.nb + Lyt.nw + 4
 
 /-- Pages needed to hold `romLen` bytes. -/
 def romPages : Nat := (Lyt.romLen + 65535) / 65536
@@ -117,8 +126,23 @@ def gBufLen : Nat := Lyt.gSolLen + 1
 /-- Loaded frozen-buffer phase on a worker (`mut i64`): `0 = unloaded`, `1 = phase 1`, `2 = phase 2`. -/
 def gBufPhase : Nat := Lyt.gSolLen + 2
 
+/-- Iterative trampoline frame pointer (word index in `memStack`, `mut i64`). -/
+def gFP : Nat := Lyt.gSolLen + 3
+
+/-- Iterative trampoline stack pointer (word index of next free slot in `memStack`, `mut i64`). -/
+def gSP : Nat := Lyt.gSolLen + 4
+
+/-- Iterative trampoline active L function index (`0 .. nFns - 1`, `mut i64`). -/
+def gCurFn : Nat := Lyt.gSolLen + 5
+
+/-- Iterative trampoline active CFG PC (`0` = fresh entry, `≥ 1` = resume after child call, `mut i64`). -/
+def gCurPC : Nat := Lyt.gSolLen + 6
+
+/-- Iterative trampoline step action (`0` = returned/completed, `1` = suspended on child call, `mut i64`). -/
+def gAction : Nat := Lyt.gSolLen + 7
+
 /-- Total number of globals in the Wasm module. -/
-def totalGlobals : Nat := Lyt.gBufPhase + 1
+def totalGlobals : Nat := Lyt.gSolLen + 8
 
 /-! ## Type section indices -/
 
@@ -192,9 +216,14 @@ def fnSt32t (j : Nat) : Nat := Lyt.wordFnBase + 8 * Lyt.nw + j
 def fnLd32ht (j : Nat) : Nat := Lyt.wordFnBase + 9 * Lyt.nw + j
 /-- Tiered word array `j` logical length `(t) -> u64`. -/
 def fnLen64t (j : Nat) : Nat := Lyt.wordFnBase + 10 * Lyt.nw + j
+/-- Demand-grow `memStack` to hold at least `needWords` 64-bit words `(needWords) -> ()`.
+    Sets `gStatus := 1` (clean exhaustion) if `needWords > capWords` or host `memory.grow` fails. -/
+def fnStackGrow : Nat := Lyt.wordFnBase + 11 * Lyt.nw
+/-- Iterative `call_indirect` trampoline `(entryIdx) -> ()` executing any L function in O(1) host stack depth. -/
+def fnTrampoline : Nat := Lyt.wordFnBase + 11 * Lyt.nw + 1
 
 /-- Total number of helper functions before the compiled L functions. -/
-def helperCount : Nat := Lyt.wordFnBase + 11 * Lyt.nw
+def helperCount : Nat := Lyt.wordFnBase + 11 * Lyt.nw + 2
 
 /-- Wasm function index of the `idx`-th L function in `prog`. -/
 def fnOfL (idx : Nat) : Nat := Lyt.helperCount + idx
@@ -210,11 +239,20 @@ def fnCaStartA : Nat := Lyt.drvBase + 4
 def fnCaStartAC : Nat := Lyt.drvBase + 5
 def fnCaCheckB : Nat := Lyt.drvBase + 6
 
-/-! ## Memory and global declarations for the Wasm module -/
+/-! ## Table, element, memory, and global declarations for the Wasm module -/
+
+/-- Single 32-bit `funcref` dispatch table (`table 0`) holding all `nFns` compiled L functions. -/
+def tableSection : List Limits :=
+  [{ min := Lyt.nFns, max := some Lyt.nFns, is64 := false }]
+
+/-- Active element segment populating `table 0` at offset `0` with `[fnOfL 0, ..., fnOfL (nFns - 1)]`. -/
+def elemSection : List ElemSeg :=
+  [{ tableIdx := 0, offset := 0, funcs := (List.range Lyt.nFns).map Lyt.fnOfL }]
 
 def memSection : List Limits :=
   List.replicate (Lyt.nb + Lyt.nw) { min := 0, max := some capPages, is64 := true } ++
   [ { min := Lyt.romPages, max := some Lyt.romPages, is64 := true },
+    { min := 0, max := some capPages, is64 := true },
     { min := 0, max := some capPages, is64 := true },
     { min := 0, max := some capPages, is64 := true } ]
 
@@ -223,7 +261,7 @@ def globalSection : List Global :=
     { ty := .i32, mutable := true, init := .i32 0 },
     { ty := .i64, mutable := true, init := .i64 0 },
     { ty := .i64, mutable := true, init := .i64 0 } ] ++
-  List.replicate (Lyt.nres + Lyt.ng + Lyt.nb + Lyt.nw + 3)
+  List.replicate (Lyt.nres + Lyt.ng + Lyt.nb + Lyt.nw + 8)
     { ty := .i64, mutable := true, init := .i64 0 }
 
 end WasmLayout
