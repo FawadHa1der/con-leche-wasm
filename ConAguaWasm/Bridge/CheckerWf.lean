@@ -2,14 +2,19 @@ import ConAguaWasm.Bridge.CheckerWfPart0
 import ConAguaWasm.Bridge.CheckerWfPart1
 import ConAguaWasm.Bridge.CheckerWfPart2
 import ConAguaWasm.Bridge.CheckerWfPart3
+import ConAguaWasm.Bridge.CheckerRankPart0
+import ConAguaWasm.Bridge.CheckerRankPart1
+import ConAguaWasm.Bridge.CheckerRankPart2
+import ConAguaWasm.Bridge.CheckerRankPart3
 import ConAguaWasm.Compiler.BinWfProof
 
 /-!
 # Kernel-Checked Well-Formedness of `checkerProgI` & `checkerDriverConfig`
 
-Assembles the 4 parallel kernel-checked WF parts (`CheckerWfPart0..3`) into
-`checkerProgI_wasmWf : ProgWasmWf` and proves `checkerDriverCfg_wf : DriverCfgWf`,
-with ZERO `sorry`, ZERO `native_decide`, and standard axioms only.
+Assembles the 4 parallel kernel-checked WF parts (`CheckerWfPart0..3`) and 4 parallel
+direct-call stratification parts (`CheckerRankPart0..3`) into `checkerProgI_wasmWf : ProgWasmWf`
+and `checkerDriverCfg_wf : DriverCfgWf`, with ZERO `sorry`, ZERO `native_decide`, and standard
+axioms only.
 -/
 
 namespace ConAguaWasm.Bridge
@@ -17,6 +22,8 @@ namespace ConAguaWasm.Bridge
 open ConAguaWasm.Wasm ConAguaWasm.Compiler
 
 wasm_wf_assemble checkerWf : L.Checker.checkerTab checkerFnTree checkerParamArity L.Checker.checkerProgI [0, 512, 1024, 1536, 2021]
+
+direct_rank_wf_assemble checkerDirectRank_wf : L.Checker.checkerProgI checkerFnTree checkerDirectRank maxDirectRank [0, 512, 1024, 1536, 2021]
 
 set_option maxRecDepth 200000 in
 theorem checkerProgI_wasmWf :
@@ -83,5 +90,6 @@ theorem checkerDriverCfg_wf :
     have h : checkerDriverConfig.ownedIds.all (fun x => !checkerDriverConfig.frozenIds.contains x) = true := by decide
     have hx := List.all_eq_true.mp h a ha
     simp [hmem] at hx
+  rankWf := checkerDirectRank_wf
 
 end ConAguaWasm.Bridge

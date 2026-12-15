@@ -31,9 +31,10 @@
       <h1>Live Wasm64 Proof Checker</h1>
       <p class="hero-lead">
         Verify Lean 4 NDJSON proof exports directly in your browser using the kernel-verified
-        <code>checker.wasm</code> binary (<code>memory64</code> + <code>multi-memory</code>,
-        208 isolated 64-bit linear memories, up to 16&nbsp;GiB per memory). Everything executes
-        locally inside dedicated Web Workers.
+        iterative <code>checker.wasm</code> binary (<code>memory64</code> + <code>multi-memory</code> +
+        <code>call_indirect</code> trampoline, 209 isolated 64-bit linear memories including a dedicated
+        16&nbsp;GiB Wasm64 call stack, &le;&nbsp;18 host stack frames). Everything executes locally
+        inside dedicated Web Workers.
       </p>
 
       <div class="ledger-strip">
@@ -138,12 +139,12 @@
         What an <code>ACCEPT</code> Verdict Certifies
       </h2>
       <p style="margin: 0 0 0.65rem; font-size: 0.9rem; color: var(--ink-secondary);">
-        This page executes the exact <code>1,073,073</code>-byte Wasm64 binary proved inside Lean&nbsp;4's kernel
+        This page executes the exact <code>1,862,910</code>-byte iterative Wasm64 binary proved inside Lean&nbsp;4's kernel
         (zero <code>sorry</code>, zero <code>native_decide</code>, axioms strictly
-        <code>[propext, Classical.choice, Quot.sound]</code>). Every one of the four execution modes
-        (sequential single-file, sequential <code>--compare</code>, parallel single-file, and parallel
-        <code>--compare</code>) is covered by end-to-end soundness, set-theoretic model existence
-        (<code>ConLeche.IsModel V</code>), no-<code>False</code>, and verdict theorems stated directly on
+        <code>[propext, Classical.choice, Quot.sound]</code>, statically bounded &le;&nbsp;18 host stack frames).
+        Every one of the four execution modes (sequential single-file, sequential <code>--compare</code>, parallel
+        single-file, and parallel <code>--compare</code>) is covered by end-to-end soundness, set-theoretic model
+        existence (<code>ConLeche.IsModel V</code>), no-<code>False</code>, and verdict theorems stated directly on
         <code>checkerWasmBytes</code>.
       </p>
       <p style="margin: 0; font-size: 0.88rem; color: var(--ink-secondary);">
@@ -360,10 +361,10 @@
       checker = await ConAguaWasmChecker.load();
       statusEl.textContent = 'Wasm64 Ready';
       statusEl.style.color = 'var(--verified)';
-      engineSubEl.textContent = '208 memory64 arenas (16 GiB max)';
+      engineSubEl.textContent = '209 memory64 arenas · iterative (≤ 18 frames)';
       wasmSizeEl.textContent = fmtBytes(checker.wasmBytes.byteLength);
       pinsSizeEl.textContent = `pins.bin: ${fmtBytes(checker.pinsBytes.byteLength)}`;
-      wasmHashEl.textContent = checker.sha256.slice(0, 14) + '…';
+      wasmHashEl.textContent = checker.sha256.slice(0, 10) + '…';
       wasmHashEl.title = checker.sha256;
       updateReady();
     } catch (err) {

@@ -35,6 +35,9 @@ structure DriverConfig where
   phiGlob : L.GVar
   frozenIds : List L.TieredArray
   ownedIds : List L.TieredArray
+  /-- Per-function direct-call rank (`0` = iterative CFG trampoline, `r > 0` = bounded-depth direct Wasm call).
+      Defaults to `#[]` (all functions iterative). -/
+  directRank : Array Nat := #[]
   deriving Repr, DecidableEq
 
 /-- `ACCEPT` magic word (`0x414343455054 = 71757147230292`). -/
@@ -93,14 +96,16 @@ def emitInitLoadMem (tab : L.Tab) (Lyt : WasmLayout) (cfg : DriverConfig)
     [.i64_const (UInt64.ofNat capWords), .global_set (Lyt.gLen (Lyt.memWord j))]) ++
   [.i32_const 0, .global_set Lyt.gFrozenRO]
 
-/-- Invoke L's `check` entry with `mode := modeVal` and fresh fuel `initFuel`. -/
+/-- Invoke L's `check` entry with `mode := modeVal` and fresh fuel `initFuel`
+    via the iterative O(1)-stack-depth trampoline `fnTrampoline`. -/
 def emitRunCheck (Lyt : WasmLayout) (cfg : DriverConfig) (checkIdx : Nat) (modeVal : UInt64) :
     List Instr := [
   .i64_const modeVal, .global_set (Lyt.gVar cfg.modeGlob.id),
   .i32_const 0, .global_set Lyt.gStatus,
   .i64_const 0, .global_set Lyt.gErrcode,
   .i64_const initFuel, .global_set Lyt.gFuel,
-  .call (Lyt.fnOfL checkIdx)
+  .i64_const (UInt64.ofNat checkIdx),
+  .call Lyt.fnTrampoline
 ]
 
 /-- Driver fn 0: `copy_in_from_sol (sol_len : i64) -> ()`.
@@ -426,40 +431,56 @@ def compileCheckerModule (tab : L.Tab) (fnTree : L.NTree) (p : L.Prog) (cfg : Dr
   let Lyt := driverLayout tab p cfg
   let checkIdx := (fnTree.find (L.nameCode cfg.checkFn)).getD 0
   { types := Lyt.typeSection
-    funcs := Lyt.helperFuncs ++ compileProgFns tab Lyt fnTree p ++ Driver.driverFuncs tab Lyt cfg checkIdx
+    funcs := Lyt.helperFuncs ++
+      compileProgFnsIter tab Lyt fnTree (progNLocals p) cfg.directRank p ++
+      Driver.driverFuncs tab Lyt cfg checkIdx
+    tables := Lyt.tableSection
     mems := Lyt.memSection
     globals := Lyt.globalSection
     exports := Driver.checkerExports tab Lyt cfg
+    elems := Lyt.elemSection
     data := Driver.romDataSegs tab Lyt }
 
 /-- Compile an arbitrary standalone L program (without checker drivers) into a `Wasm.Module`
-    exporting every L function directly plus `"status"`, `"errcode"`, `"mem_in"` (for differential testing). -/
+    exporting every L function directly plus `"status"`, `"errcode"`, `"mem_b<i>"` (for differential testing).
+    Recursive functions execute iteratively through `fnTrampoline` + `memStack` in O(1) host stack depth. -/
 def compileSimpleModule (tab : L.Tab) (fnTree : L.NTree) (p : L.Prog) (arrCap : Nat := capWords) :
     Module :=
   let Lyt := layoutOf tab p []
-  -- Wrapper `[i64 × nparams] -> [i64]` for each L function `idx` that resets fuel/status and returns `gRes[0]`
+  let nlocs := progNLocals p
+  let rank := computeDirectRank p fnTree
   let entryBase := Lyt.helperCount + p.length
   let wrappers : List Func := p.zipIdx.map fun ((_, fd), idx) =>
-    -- only support 0..3 params via existing types, or void if more
+    let hasRet := 1 ≤ fd.nparams && fd.nparams ≤ 3
     let initLens : List Instr :=
       (List.range tab.nw).flatMap fun j =>
         [.i64_const (UInt64.ofNat arrCap), .global_set (Lyt.gLen (Lyt.memWord j))]
+    let invokeInstrs : List Instr :=
+      if 0 < rank.getD idx 0 then
+        ((List.range fd.nparams).map fun k => .local_get k) ++ [.call (Lyt.fnOfL idx)]
+      else
+        [ .i64_const (UInt64.ofNat (3 + Lyt.maxLocals)), .call Lyt.fnStackGrow,
+          .global_get Lyt.gStatus,
+          .if_ .empty (if hasRet then [.i64_const 0, .ret] else [.ret]) [] ] ++
+        ((List.range fd.nparams).flatMap fun k =>
+          [ .i64_const 0, .local_get k,
+            .i64_store { align := 3, memIdx := Lyt.memStack, offset := 8 * (3 + k) } ]) ++
+        [ .i64_const (UInt64.ofNat idx), .call Lyt.fnTrampoline ]
     let callBody : List Instr :=
       initLens ++
       [ .i32_const 0, .global_set Lyt.gStatus,
         .i64_const 0, .global_set Lyt.gErrcode,
         .i64_const initFuel, .global_set Lyt.gFuel ] ++
-      ((List.range fd.nparams).map fun k => .local_get k) ++
-      [ .call (Lyt.fnOfL idx),
-        .global_get Lyt.gStatus, .i32_const 2, .i32_eq,
-        .if_ .empty [.global_get Lyt.gErrcode, .ret] [],
+      invokeInstrs ++
+      [ .global_get Lyt.gStatus, .i32_const 2, .i32_eq,
+        .if_ .empty (if hasRet then [.global_get Lyt.gErrcode, .ret] else [.ret]) [],
         .global_get (Lyt.gRes 0) ]
     let ty := match fd.nparams with
       | 1 => Lyt.tyI64ToI64
       | 2 => Lyt.tyI64I64ToI64
       | 3 => Lyt.tyI64I64I64ToI64
       | _ => Lyt.tyVoid fd.nparams
-    let body := if 1 ≤ fd.nparams && fd.nparams ≤ 3 then callBody else callBody ++ [.drop]
+    let body := if hasRet then callBody else callBody ++ [.drop]
     { typeIdx := ty, locals := [], body := body }
   let exports : List Export :=
     (p.zipIdx.map fun ((name, _), idx) => { name := name, desc := .func (entryBase + idx) }) ++
@@ -467,10 +488,12 @@ def compileSimpleModule (tab : L.Tab) (fnTree : L.NTree) (p : L.Prog) (arrCap : 
       { name := "errcode", desc := .glob Lyt.gErrcode } ] ++
     (List.range tab.nb).map fun i => { name := s!"mem_b{i}", desc := .mem i }
   { types := Lyt.typeSection
-    funcs := Lyt.helperFuncs ++ compileProgFns tab Lyt fnTree p ++ wrappers
+    funcs := Lyt.helperFuncs ++ compileProgFnsIter tab Lyt fnTree nlocs rank p ++ wrappers
+    tables := Lyt.tableSection
     mems := Lyt.memSection
     globals := Lyt.globalSection
     exports := exports
+    elems := Lyt.elemSection
     data := Driver.romDataSegs tab Lyt }
 
 end ConAguaWasm.Compiler

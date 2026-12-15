@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>con-agua-wasm — Formally Verified Wasm64 Proof Architecture</title>
-  <meta name="description" content="Interactive proof architecture explorer for con-agua-wasm: how a 1,073,073-byte Wasm64 Lean 4 proof checker is proved sound end-to-end inside Lean 4's kernel with 0 sorry and 3 standard axioms." />
+  <title>con-agua-wasm — Formally Verified Iterative Wasm64 Proof Architecture</title>
+  <meta name="description" content="Interactive proof architecture explorer for con-agua-wasm: how a 1,862,910-byte provably iterative Wasm64 Lean 4 proof checker is proved sound end-to-end inside Lean 4's kernel with 0 sorry and 3 standard axioms." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous" />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,500;0,6..72,600;1,6..72,400&display=swap" crossorigin="anonymous" />
@@ -20,7 +20,7 @@
       <div class="nav-links">
         <a class="nav-link active" href="#dag">Proof DAG</a>
         <a class="nav-link" href="#protocol">Execution Protocol</a>
-        <a class="nav-link" href="#theorems">19 Theorems</a>
+        <a class="nav-link" href="#theorems">20 Theorems</a>
         <a class="nav-link" href="#tcb">TCB Boundary</a>
         <a class="nav-link" href="#audit">Audit &amp; W3C Spec</a>
         <a class="nav-link" href="https://github.com/FawadHa1der/con-leche-wasm" target="_blank" rel="noopener">GitHub</a>
@@ -32,44 +32,47 @@
   <main class="page-wrap">
     <!-- Hero & Soundness Thesis -->
     <header class="hero" id="overview">
-      <p class="eyebrow">End-to-End Machine-Checked Soundness · WebAssembly 3.0 (memory64 + multi-memory)</p>
-      <h1>How <code>con-agua-wasm</code> Proves a 1.07&nbsp;MB Wasm64 Binary Sound</h1>
+      <p class="eyebrow">End-to-End Machine-Checked Soundness · Iterative WebAssembly 3.0 (memory64 + multi-memory + call_indirect)</p>
+      <h1>How <code>con-agua-wasm</code> Proves an Iterative 1.86&nbsp;MB Wasm64 Binary Sound</h1>
       <p class="hero-lead">
         <code>con-agua-wasm</code> compiles the verified Lean&nbsp;4 proof checker <code>ConAgua</code> directly to a
-        standalone <strong>1,073,073-byte Wasm64 binary</strong> (<code>checker.wasm</code>) with 208 isolated 64-bit
-        linear memories (16&nbsp;GiB/memory). Every step from the raw committed bytes up to set-theoretic model existence
-        in <code>ConLeche</code> is checked inside Lean&nbsp;4’s kernel—with zero <code>sorry</code>, zero custom axioms,
-        zero <code>native_decide</code>, and zero C, LLVM, or x86 compiler trust.
+        standalone, <strong>provably iterative 1,862,910-byte Wasm64 binary</strong> (<code>checker.wasm</code>) with
+        209 isolated 64-bit linear memories (16&nbsp;GiB/memory, including a dedicated 16&nbsp;GiB Wasm64 call stack
+        <code>memStack</code>) and a machine-checked <strong>&le;&nbsp;18 host call-stack frame bound</strong>. Every step
+        from the raw committed bytes up to set-theoretic model existence in <code>ConLeche</code> is checked inside
+        Lean&nbsp;4’s kernel—with zero <code>sorry</code>, zero custom axioms, zero <code>native_decide</code>, and
+        zero C, LLVM, or x86 compiler trust.
       </p>
 
       <div class="hero-statement">
-        <strong>End-to-End Soundness Theorem:</strong> Whenever the committed 1,073,073-byte Wasm64 binary
-        <code>checker.wasm</code> (SHA-256 <code>96a378d8…02</code>) accepts a Lean&nbsp;4 NDJSON proof export in any of
-        its four execution modes (sequential or parallel, single-file or <code>--compare</code>), Lean’s kernel proves
+        <strong>End-to-End Soundness &amp; Bounded-Stack Theorems:</strong> Whenever the committed 1,862,910-byte iterative
+        Wasm64 binary <code>checker.wasm</code> (SHA-256 <code>c01e041c…95c</code>) accepts a Lean&nbsp;4 NDJSON proof export
+        in any of its four execution modes (sequential or parallel, single-file or <code>--compare</code>), Lean’s kernel proves
         that the export parses cleanly under <code>ConLeche</code>, typechecks in the pure Lean&nbsp;4 kernel
-        specification, admits a set-theoretic model <code>ConLeche.IsModel V</code>, and
-        <strong>cannot contain a theorem of type <code>False</code></strong>.
+        specification, admits a set-theoretic model <code>ConLeche.IsModel V</code>,
+        <strong>cannot contain a theorem of type <code>False</code></strong>, and executes in
+        <strong>statically bounded O(1) host call-stack depth (&le;&nbsp;17 nested calls / &le;&nbsp;18 frames)</strong>.
       </div>
 
       <div class="ledger-strip" aria-label="Verification ledger">
         <div class="ledger-cell">
           <div class="ledger-label">Committed Binary</div>
-          <div class="ledger-value">1,073,073 B</div>
-          <div class="ledger-sub">SHA-256 <code>96a378d8…502</code></div>
+          <div class="ledger-value">1,862,910 B</div>
+          <div class="ledger-sub">SHA-256 <code>c01e041c…95c</code></div>
         </div>
         <div class="ledger-cell">
-          <div class="ledger-label">Wasm64 Target</div>
-          <div class="ledger-value">208 mem64</div>
-          <div class="ledger-sub">16 GiB/mem · flag <code>0x05</code></div>
+          <div class="ledger-label">Wasm64 Iterative</div>
+          <div class="ledger-value">209 mem64 · &le;18</div>
+          <div class="ledger-sub">16 GiB stack · 1 table · flag <code>0x05</code></div>
         </div>
         <div class="ledger-cell">
           <div class="ledger-label">Guarded Theorems</div>
-          <div class="ledger-value">16 E2E + 3</div>
-          <div class="ledger-sub">All 4 modes + decode + validate</div>
+          <div class="ledger-value">16 E2E + 4</div>
+          <div class="ledger-sub">4 modes + decode + valid + O(1) depth</div>
         </div>
         <div class="ledger-cell">
           <div class="ledger-label">Proof Shortcuts</div>
-          <div class="ledger-value">0 / 25,578 LOC</div>
+          <div class="ledger-value">0 / 35,204 LOC</div>
           <div class="ledger-sub">0 sorry · 0 admit · 0 native_decide</div>
         </div>
         <div class="ledger-cell">
@@ -79,12 +82,12 @@
         </div>
         <div class="ledger-cell">
           <div class="ledger-label">W3C Wasm 3.0 Spec</div>
-          <div class="ledger-value">6,255 / 6,255</div>
-          <div class="ledger-sub">62/62 ops · SpecTec 0 diff</div>
+          <div class="ledger-value">6,882 / 6,882</div>
+          <div class="ledger-sub">63/63 ops · SpecTec 0 diff</div>
         </div>
         <div class="ledger-cell">
-          <div class="ledger-label">Empirical Suite</div>
-          <div class="ledger-value">691 / 691</div>
+          <div class="ledger-label">E2E + Arena Suite</div>
+          <div class="ledger-value">691 + 238 PASS</div>
           <div class="ledger-sub">Seq + <code>--jobs=4</code> · 0 diff</div>
         </div>
       </div>
@@ -98,8 +101,9 @@
           <h2 id="dagHeading">Six-Tier Proof Architecture DAG</h2>
           <p class="section-desc">
             Start with the big picture below—from the committed <code>checker.wasm</code> bytes at the top to the
-            16 end-to-end soundness and verdict theorems at the bottom—then <strong>click any node</strong> to inspect
-            its Lean signature, proof construction strategy, dependencies, and exact GitHub source lines.
+            16 end-to-end soundness/verdict theorems plus static validation and O(1) call-depth bound at the bottom—then
+            <strong>click any node</strong> to inspect its Lean signature, proof construction strategy, dependencies,
+            and exact GitHub source lines.
           </p>
         </div>
         <div class="pill-bar" role="group" aria-label="Proof path filters">
@@ -108,7 +112,7 @@
           <button class="pill-btn tcb-pill" type="button" data-filter="tcb">Minimal TCB</button>
           <button class="pill-btn" type="button" data-filter="trace-accept">Trace: Accept &rarr; &not;False</button>
           <button class="pill-btn" type="button" data-filter="trace-compare">Trace: Parallel --compare</button>
-          <button class="pill-btn" type="button" data-filter="trace-validate">Trace: Static Validation</button>
+          <button class="pill-btn" type="button" data-filter="trace-validate">Trace: Validation &amp; O(1) Depth</button>
         </div>
       </div>
 
@@ -143,19 +147,19 @@
                 <text x="20" y="25" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="600" fill="#687182" letter-spacing="0.06em">TIER 1 · COMMITTED EXECUTABLE ARTIFACT</text>
 
                 <rect x="8" y="114" width="764" height="106" rx="8" fill="#fbfaf7" stroke="#ece6da" />
-                <text x="20" y="131" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="600" fill="#687182" letter-spacing="0.06em">TIER 2 · BINARY DECODE EQUIVALENCE &amp; IN-LEAN STATIC VALIDATION</text>
+                <text x="20" y="131" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="600" fill="#687182" letter-spacing="0.06em">TIER 2 · BINARY DECODE EQUIVALENCE, STATIC VALIDATION &amp; O(1) CALL DEPTH</text>
 
                 <rect x="8" y="232" width="764" height="114" rx="8" fill="#f8f6f1" stroke="#ece6da" />
-                <text x="20" y="249" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="600" fill="#687182" letter-spacing="0.06em">TIER 3 · WASM64 FORMAL CORE (TCB) &amp; VERIFIED L &rarr; WASM64 COMPILER</text>
+                <text x="20" y="249" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="600" fill="#687182" letter-spacing="0.06em">TIER 3 · WASM64 FORMAL CORE (TCB) &amp; VERIFIED ITERATIVE L &rarr; WASM64 COMPILER</text>
 
                 <rect x="8" y="358" width="764" height="114" rx="8" fill="#fbfaf7" stroke="#ece6da" />
-                <text x="20" y="375" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="600" fill="#687182" letter-spacing="0.06em">TIER 4 · BACKWARD SIMULATION (EXPRESSIONS, STATEMENTS &amp; ALL 5 DRIVERS)</text>
+                <text x="20" y="375" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="600" fill="#687182" letter-spacing="0.06em">TIER 4 · BACKWARD SIMULATION (DIRECT FNS, ITERATIVE TRAMPOLINE &amp; ALL 5 DRIVERS)</text>
 
                 <rect x="8" y="484" width="764" height="114" rx="8" fill="#f8f6f1" stroke="#ece6da" />
                 <text x="20" y="501" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="600" fill="#687182" letter-spacing="0.06em">TIER 5 · UPSTREAM CONAGUA IR REFINEMENT &amp; CONLECHE SET-THEORETIC KERNEL</text>
 
                 <rect x="8" y="610" width="764" height="128" rx="8" fill="#eef6f2" stroke="#c3e0d3" />
-                <text x="20" y="627" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="600" fill="#0d684c" letter-spacing="0.06em">TIER 6 · END-TO-END THEOREMS ON COMMITTED WASM64 BYTES (19 #guard_msgs AXIOM GUARDS)</text>
+                <text x="20" y="627" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="600" fill="#0d684c" letter-spacing="0.06em">TIER 6 · END-TO-END THEOREMS ON COMMITTED WASM64 BYTES (20 #guard_msgs AXIOM GUARDS)</text>
               </g>
 
               <!-- Edges and nodes populated cleanly by script below -->
@@ -176,12 +180,13 @@
     <section class="section-block" id="protocol" aria-labelledby="protocolHeading">
       <div class="section-header">
         <div>
-          <div class="section-kicker">Section 02 · How Memory Isolation &amp; Parallelism Work</div>
+          <div class="section-kicker">Section 02 · How Iterative Stack, Memory Isolation &amp; Parallelism Work</div>
           <h2 id="protocolHeading">Four-Mode Verified Execution Protocol</h2>
           <p class="section-desc">
-            Inspect how <code>checker.wasm</code> executes each of its four formally verified modes—including the
-            in-Wasm read-only freeze global (<code>gFrozenRO</code>) and the two-phase <code>--compare</code> worker
-            buffer handoff (<code>gBufPhase</code>)—and which exact Lean theorem certifies every transition.
+            Inspect how <code>checker.wasm</code> executes each of its four formally verified modes—dispatching recursive
+            calls through the 16&nbsp;GiB <code>memStack</code> + <code>call_indirect</code> trampoline in O(1) host
+            stack depth, protecting frozen arenas with <code>gFrozenRO</code>, and handling two-phase
+            <code>--compare</code> worker buffers with <code>gBufPhase</code>—and which exact Lean theorem certifies every transition.
           </p>
         </div>
       </div>
@@ -209,21 +214,21 @@
       </div>
     </section>
 
-    <!-- Section 3: Complete 19-Theorem Verification Matrix -->
+    <!-- Section 3: Complete 20-Theorem Verification Matrix -->
     <section class="section-block" id="theorems" aria-labelledby="theoremsHeading">
       <div class="section-header">
         <div>
           <div class="section-kicker">Section 03 · Machine-Checked Verification Ledger</div>
-          <h2 id="theoremsHeading">All 19 Guarded Top-Level Theorems</h2>
+          <h2 id="theoremsHeading">All 20 Guarded Top-Level Theorems</h2>
           <p class="section-desc">
-            Every theorem below is stated directly on the committed 1,073,073-byte Wasm64 binary
+            Every theorem below is stated directly on the committed 1,862,910-byte iterative Wasm64 binary
             <code>checkerWasmBytes</code> (or <code>checkerModule</code>) and protected at build time by
             <code>#guard_msgs in #print axioms</code> asserting strictly <code>[propext, Classical.choice, Quot.sound]</code>.
           </p>
         </div>
         <div class="pill-bar" role="group" aria-label="Theorem category filter" id="theoremFilters">
-          <button class="pill-btn active" type="button" data-cat="all">All (19)</button>
-          <button class="pill-btn" type="button" data-cat="binary">Binary &amp; Validation (3)</button>
+          <button class="pill-btn active" type="button" data-cat="all">All (20)</button>
+          <button class="pill-btn" type="button" data-cat="binary">Binary, Validation &amp; Depth (4)</button>
           <button class="pill-btn" type="button" data-cat="single">Single Seq (4)</button>
           <button class="pill-btn" type="button" data-cat="compare">Compare Seq (4)</button>
           <button class="pill-btn" type="button" data-cat="threads">Single Parallel (4)</button>
@@ -255,7 +260,7 @@
           <h2 id="tcbHeading">What You Trust vs. What Lean’s Kernel Proves</h2>
           <p class="section-desc">
             Soundness claims are only as honest as their Trusted Computing Base. Here is the exact boundary between
-            the compact specifications you must audit and the 25,000+ lines of proof discharged automatically by Lean’s kernel.
+            the compact specifications you must audit and the 35,000+ lines of proof discharged automatically by Lean’s kernel.
           </p>
         </div>
       </div>
@@ -269,23 +274,23 @@
           <ul class="audit-list">
             <li>
               <strong>Lean&nbsp;4 Kernel &amp; 3 Standard Axioms:</strong> Only <code>propext</code>,
-              <code>Classical.choice</code>, and <code>Quot.sound</code>—enforced on all 19 top-level theorems by
+              <code>Classical.choice</code>, and <code>Quot.sound</code>—enforced on all 20 top-level theorems by
               <code>#guard_msgs in #print axioms</code>.
             </li>
             <li>
-              <strong>Formal Wasm64 Semantics &amp; Binary Decoder (1,594 LOC):</strong>
+              <strong>Formal Wasm64 Semantics &amp; Binary Decoder (2,408 LOC):</strong>
               <a href="https://github.com/FawadHa1der/con-leche-wasm/blob/main/ConAguaWasm/Wasm/Syntax.lean" target="_blank" rel="noopener"><code>Syntax.lean</code></a>,
               <a href="https://github.com/FawadHa1der/con-leche-wasm/blob/main/ConAguaWasm/Wasm/Semantics.lean" target="_blank" rel="noopener"><code>Semantics.lean</code></a>, and
               <a href="https://github.com/FawadHa1der/con-leche-wasm/blob/main/ConAguaWasm/Wasm/Decode.lean" target="_blank" rel="noopener"><code>Decode.lean</code></a>
-              define the mathematical WebAssembly&nbsp;3.0 rulebook (62 instructions, <code>memory64</code> + <code>multi-memory</code>) inside Lean&nbsp;4.
+              define the mathematical WebAssembly&nbsp;3.0 rulebook (63 instructions, <code>memory64</code> + <code>multi-memory</code> + <code>funcref</code> table / <code>call_indirect</code>) inside Lean&nbsp;4.
               Cross-validated directly against the official <strong>W3C WebAssembly&nbsp;3.0 spec test suite</strong>
-              (<strong>6,255 / 6,255 PASS</strong> across all 164 <code>.wast</code> files covering <strong>62 / 62 instructions</strong>,
-              711/711 <code>assert_malformed</code>, 84/84 <code>assert_invalid</code> via
-              <a href="https://github.com/FawadHa1der/con-leche-wasm/blob/main/ConAguaWasm/Test/SpecRunner.lean#L126" target="_blank" rel="noopener"><code>SpecRunner.lean</code></a>),
-              mechanically cross-checked against <strong>W3C SpecTec</strong> (<code>62/62</code> opcodes &amp; rules, 0 mismatches via
+              (<strong>6,882 / 6,882 PASS</strong> across all 164 <code>.wast</code> files covering <strong>63 / 63 instructions</strong>,
+              711/711 <code>assert_malformed</code>, 102/102 <code>assert_invalid</code>, 537/537 <code>assert_trap</code> via
+              <a href="https://github.com/FawadHa1der/con-leche-wasm/blob/main/ConAguaWasm/Test/SpecRunner.lean#L375" target="_blank" rel="noopener"><code>SpecRunner.lean</code></a>),
+              mechanically cross-checked against <strong>W3C SpecTec</strong> (<code>63/63</code> opcodes &amp; rules, 0 mismatches via
               <a href="https://github.com/FawadHa1der/con-leche-wasm/blob/main/scripts/crosscheck-spectec.py" target="_blank" rel="noopener"><code>crosscheck-spectec.py</code></a>),
-              and tested against V8 &amp; <code>wasm-validate</code> on 18 differential fixtures and 691 E2E proofs.
-              Once a community-approved Lean&nbsp;4 Wasm&nbsp;3.0 semantics (with <code>memory64</code> + <code>multi-memory</code>) is standardized,
+              and tested against V8 &amp; <code>wasm-validate</code> on 25 differential fixtures, 691 E2E proofs, and 238 Lean Kernel Arena tests.
+              Once a community-approved Lean&nbsp;4 Wasm&nbsp;3.0 semantics (with <code>memory64</code> + <code>multi-memory</code> + <code>call_indirect</code>) is standardized,
               it plugs in via a single refinement bridge without rewriting any compiler proofs
               (see <a href="https://github.com/FawadHa1der/con-leche-wasm/blob/main/DESIGN.md" target="_blank" rel="noopener"><code>DESIGN.md</code> &sect;2.1</a>
               for why <code>WasmCert-Coq</code> is not bridged cross-prover).
@@ -298,7 +303,7 @@
             <li>
               <strong>Wasm64 Runtime &amp; Thin Host Shim:</strong>
               V8 (Node.js &ge; 22) or a WebAssembly&nbsp;3.0 browser executing <code>checker.wasm</code>, plus the
-              host I/O glue (~250 LOC in <a href="https://github.com/FawadHa1der/con-leche-wasm/blob/main/bin/con-agua-wasm.mjs" target="_blank" rel="noopener"><code>bin/con-agua-wasm.mjs</code></a>
+              host I/O glue (~300 LOC in <a href="https://github.com/FawadHa1der/con-leche-wasm/blob/main/bin/con-agua-wasm.mjs" target="_blank" rel="noopener"><code>bin/con-agua-wasm.mjs</code></a>
               or <a href="https://github.com/FawadHa1der/con-leche-wasm/blob/main/web/checker.mjs" target="_blank" rel="noopener"><code>web/checker.mjs</code></a>)
               that copies raw input bytes into <code>mem_in</code>/<code>mem_sol</code>/<code>mem_pb</code> and reads the exit status.
             </li>
@@ -317,23 +322,25 @@
               Every parallel and sequential proof is 100% independent of x86 machine semantics.
             </li>
             <li>
-              <strong>Zero Compiler or Driver Translation Bugs:</strong>
-              Every expression, statement, loop, demand-grown 64-bit memory helper, and all 5 exported drivers
+              <strong>Zero Compiler, CFG Trampoline, or Driver Translation Bugs:</strong>
+              Every expression, statement, loop, bottom-DAG direct function, minimal CFG lowering, 16&nbsp;GiB <code>memStack</code>
+              trampoline frame, demand-grown 64-bit memory helper, and all 5 exported drivers
               (<code>ca_start</code>, <code>ca_start_c</code>, <code>ca_start_a</code>, <code>ca_start_ac</code>,
               <code>ca_check_b</code>) are proved sound by backward simulation against <code>L</code>.
             </li>
             <li>
-              <strong>Zero Binary Emission Drift:</strong>
-              <code>checkerWasm_decode</code> proves inside Lean’s kernel (via <code>Wasm.Roundtrip</code> + 18 parallel
-              <code>rfl</code> shards) that the literal committed <code>checker.wasm</code> file decodes to
-              <code>checkerModule</code>—not merely that an abstract encoder exists.
+              <strong>Zero Unbounded Host Stack Recursion:</strong>
+              <code>checkerWasm_bounded_call_depth</code> proves inside Lean’s kernel
+              (<a href="https://github.com/FawadHa1der/con-leche-wasm/blob/main/ConAguaWasm/Compiler/CallDepthProof.lean#L1323" target="_blank" rel="noopener"><code>CallDepthProof.lean</code></a>)
+              that every exported driver has host Wasm call depth <code>&le; 17</code> nested calls (<code>&le; 18</code> frames)
+              across both <code>.call</code> and <code>.call_indirect</code>—no <code>ulimit</code> or worker-stack hack needed.
             </li>
             <li>
-              <strong>Zero Wasm Type or Index Malformedness:</strong>
-              <code>checkerWasm_valid</code> proves via the pure in-Lean static validator
-              <a href="https://github.com/FawadHa1der/con-leche-wasm/blob/main/ConAguaWasm/Wasm/Validate.lean" target="_blank" rel="noopener"><code>Wasm.Validate</code></a>
-              that every instruction stack effect, <code>memory64</code> index type, and global/memory index in
-              <code>checker.wasm</code> is statically valid.
+              <strong>Zero Binary Emission Drift &amp; Zero Type Malformedness:</strong>
+              <code>checkerWasm_decode</code> proves inside Lean’s kernel (via <code>Wasm.Roundtrip</code> + 18 parallel
+              <code>rfl</code> shards) that the literal committed <code>checker.wasm</code> file decodes to
+              <code>checkerModule</code>, and <code>checkerWasm_valid</code> proves it passes
+              <a href="https://github.com/FawadHa1der/con-leche-wasm/blob/main/ConAguaWasm/Wasm/Validate.lean#L333" target="_blank" rel="noopener"><code>Wasm.Validate</code></a>.
             </li>
             <li>
               <strong>Zero Parallel Worker Data-Corruption Assumptions:</strong>
@@ -346,19 +353,19 @@
       </div>
     </section>
 
-    <!-- Section 5: 7 Independent Audit Gates + W3C Wasm 3.0 Spec Conformance -->
+    <!-- Section 5: 7 Independent Audit Gates + W3C Wasm 3.0 Spec + Lean Kernel Arena -->
     <section class="section-block" id="audit" aria-labelledby="auditHeading">
       <div class="section-header">
         <div>
           <div class="section-kicker">Section 05 · Reproducible Verification Pipeline</div>
-          <h2 id="auditHeading">Audit Gates &amp; W3C Wasm 3.0 Spec Conformance</h2>
+          <h2 id="auditHeading">Audit Gates, W3C Wasm 3.0 Spec &amp; Lean Kernel Arena</h2>
           <p class="section-desc">
-            Running <code>bash scripts/audit.sh</code> reproduces all 7 audit gates from scratch, and
+            Running <code>bash scripts/audit.sh</code> reproduces all 7 audit gates from scratch,
             <a href="https://github.com/FawadHa1der/con-leche-wasm/blob/main/scripts/run-w3c-spec-tests.py" target="_blank" rel="noopener"><code>run-w3c-spec-tests.py</code></a>
             + <a href="https://github.com/FawadHa1der/con-leche-wasm/blob/main/scripts/crosscheck-spectec.py" target="_blank" rel="noopener"><code>crosscheck-spectec.py</code></a>
-            validate our Lean Wasm64 TCB directly against the official W3C WebAssembly&nbsp;3.0 spec suite &amp; SpecTec.
-            View <a href="https://github.com/FawadHa1der/con-leche-wasm/blob/main/scripts/audit.sh" target="_blank" rel="noopener"><code>scripts/audit.sh</code></a>
-            or <a href="https://github.com/FawadHa1der/con-leche-wasm/blob/main/DESIGN.md" target="_blank" rel="noopener"><code>DESIGN.md</code></a>.
+            validate our Lean Wasm64 TCB directly against the official W3C WebAssembly&nbsp;3.0 spec suite &amp; SpecTec, and
+            <a href="https://github.com/FawadHa1der/con-leche-wasm/blob/main/scripts/run-arena-tests.mjs" target="_blank" rel="noopener"><code>run-arena-tests.mjs</code></a>
+            verifies 1-to-1 parity across all 238 Lean Kernel Arena tests.
           </p>
         </div>
       </div>
@@ -372,7 +379,7 @@
           <h3 class="gate-title">Zero Proof Shortcuts</h3>
           <p class="gate-desc">
             Comment- and string-aware AST scan confirms <code>0</code> occurrences of <code>sorry</code>,
-            <code>admit</code>, custom <code>axiom</code>, or <code>native_decide</code> across all 56 Lean files.
+            <code>admit</code>, custom <code>axiom</code>, or <code>native_decide</code> across all 64 Lean files (35,204 LOC).
           </p>
         </article>
 
@@ -381,10 +388,10 @@
             <span class="gate-num">GATE 2 / 7</span>
             <span class="gate-pass">PASS</span>
           </div>
-          <h3 class="gate-title">Full Kernel Build &amp; 19 Axiom Guards</h3>
+          <h3 class="gate-title">Full Kernel Build &amp; 20 Axiom Guards</h3>
           <p class="gate-desc">
-            <code>lake build</code> builds all 4,742 jobs with 0 errors and 0 warnings in <code>ConAguaWasm/</code>,
-            enforcing all 19 <code>#guard_msgs in #print axioms</code> checks.
+            <code>lake build</code> builds all 4,760 jobs with 0 errors and 0 warnings in <code>ConAguaWasm/</code>,
+            enforcing all 20 <code>#guard_msgs in #print axioms</code> checks (incl. <code>checkerWasm_bounded_call_depth</code>).
           </p>
         </article>
 
@@ -396,7 +403,7 @@
           <h3 class="gate-title">Bit-for-Bit Reproducible Binary</h3>
           <p class="gate-desc">
             <code>lake exe emit-wasm</code> re-emits <code>checker.wasm</code> from verified Lean source and verifies
-            exact byte-for-byte identity (<code>1,073,073</code> bytes) via <code>cmp -s</code>.
+            exact byte-for-byte identity (<code>1,862,910</code> bytes) via <code>cmp -s</code>.
           </p>
         </article>
 
@@ -405,10 +412,11 @@
             <span class="gate-num">GATE 4 / 7</span>
             <span class="gate-pass">PASS</span>
           </div>
-          <h3 class="gate-title">Dual Wasm64 Validators &amp; Site Bundle</h3>
+          <h3 class="gate-title">Dual Wasm64 Validators &amp; Deep Main-Thread Smoke</h3>
           <p class="gate-desc">
             Checks <code>wasm-validate --enable-memory64 --enable-multi-memory</code>, V8 <code>WebAssembly.validate</code>,
-            208/208 <code>0x05</code> memory64 headers, <code>i64.const 0</code> ROM, CLI/browser JS &amp; <code>dist/</code>.
+            209/209 <code>0x05</code> memory64 headers, 1 table, 1 elem, <code>i64.const 0</code> ROM, and main-thread
+            ACCEPT on both <code>indexed_vec</code> and <code>natmul_deep_major</code>.
           </p>
         </article>
 
@@ -417,11 +425,11 @@
             <span class="gate-num">GATE 5 / 7</span>
             <span class="gate-pass">PASS</span>
           </div>
-          <h3 class="gate-title">18/18 Differential Semantics Suite</h3>
+          <h3 class="gate-title">25/25 Diff Suite + 100k-Depth Recursion</h3>
           <p class="gate-desc">
             <a href="https://github.com/FawadHa1der/con-leche-wasm/blob/main/ConAguaWasm/Test/DiffEmit.lean" target="_blank" rel="noopener"><code>DiffEmit.lean</code></a>
             + <a href="https://github.com/FawadHa1der/con-leche-wasm/blob/main/tests/diff_wasm.mjs" target="_blank" rel="noopener"><code>diff_wasm.mjs</code></a>
-            confirm <code>L.run == Wasm.runModuleBytes == V8</code> across 18 Wasm64 multi-memory programs.
+            confirm <code>L.run == Wasm.runModuleBytes == V8</code> on 25 programs (incl. self/mutual recursion) plus 5/5 main-thread tests at depth 50k–100k.
           </p>
         </article>
 
@@ -432,8 +440,8 @@
           </div>
           <h3 class="gate-title">ConAgua Corner Fixtures &amp; D60</h3>
           <p class="gate-desc">
-            9/9 corner tests agree in both sequential and <code>--jobs=4</code> modes, including 200k-frame deep recursion
-            fallback and upstream D60 (<code>natval_escaped_digits</code>).
+            9/9 corner tests agree in both sequential and <code>--jobs=4</code> modes, plus upstream D60
+            (<code>natval_escaped_digits</code> exiting 3 as documented in <code>ConAgua/tests/corners</code>).
           </p>
         </article>
 
@@ -442,10 +450,11 @@
             <span class="gate-num">GATE 7 / 7</span>
             <span class="gate-pass">PASS</span>
           </div>
-          <h3 class="gate-title">691 / 691 Full con-leche E2E Suite</h3>
+          <h3 class="gate-title">691/691 E2E + 238/238 Lean Kernel Arena</h3>
           <p class="gate-desc">
-            All 691 single-file and <code>--compare</code> Lean&nbsp;4 exports match <code>con-leche</code> in both
-            sequential and <code>--jobs=4</code> parallel modes: 0 UNSOUND, 0 INCOMPLETE, 0 CRASH.
+            691/691 <code>con-leche</code> E2E fixtures + all <strong>238/238 Lean Kernel Arena</strong> tests pass in both
+            main-thread <code>--jobs=1</code> and <code>--jobs=4</code> (1-to-1 with <code>con-agua</code>: 0 UNSOUND,
+            0 MISMATCH, 0 CRASH), plus 12/12 synthetic deep-proof scale shapes.
           </p>
         </article>
 
@@ -456,10 +465,10 @@
           </div>
           <h3 class="gate-title">W3C WebAssembly 3.0 Conformance</h3>
           <p class="gate-desc">
-            <a href="https://github.com/FawadHa1der/con-leche-wasm/blob/main/ConAguaWasm/Test/SpecRunner.lean#L126" target="_blank" rel="noopener"><code>SpecRunner.lean</code></a>
-            passes <strong>6,255/6,255</strong> assertions across all 164 W3C <code>.wast</code> files (<strong>62/62 ops</strong>,
-            711/711 <code>assert_malformed</code>, 84/84 <code>assert_invalid</code>, 4,991/4,991 <code>assert_return</code>,
-            97/97 <code>assert_trap</code>) + <strong>62/62</strong> SpecTec rules.
+            <a href="https://github.com/FawadHa1der/con-leche-wasm/blob/main/ConAguaWasm/Test/SpecRunner.lean#L375" target="_blank" rel="noopener"><code>SpecRunner.lean</code></a>
+            passes <strong>6,882/6,882</strong> assertions across all 164 W3C <code>.wast</code> files (<strong>63/63 ops</strong>,
+            711/711 <code>assert_malformed</code>, 102/102 <code>assert_invalid</code>, 5,124/5,124 <code>assert_return</code>,
+            537/537 <code>assert_trap</code>) + <strong>63/63</strong> SpecTec rules.
           </p>
         </article>
       </div>
@@ -468,7 +477,7 @@
     <footer class="site-footer">
       <div>
         <strong>con-agua-wasm</strong> &middot; Committed <code>checker.wasm</code> SHA-256:
-        <code>96a378d8b099c5dfc088193e74411781dbc1591a00759002767bd93e0582c502</code>
+        <code>c01e041c9b8f48bfd93773d1cf11267c248dc254e9ce00e67c750ef587aab95c</code>
       </div>
       <div>
         <a href="./checker.html">Run Live Wasm64 Checker</a> &middot;
@@ -493,16 +502,16 @@
         trustLabel: 'Binary Artifact',
         x: 245, y: 36, w: 290, h: 56,
         title: 'checker.wasm',
-        shortSub: '1,073,073 B · 208 mem64 · 4,272 fns',
-        subtitle: 'checker.wasm · SHA-256 96a378d8…502',
-        role: 'The literal WebAssembly 3.0 (memory64 + multi-memory) binary committed to the repository and executed by Node.js and browsers. Contains 208 64-bit linear memories (flag 0x05, 16 GiB/memory), 234 globals, 4,272 functions, and an i64.const 0 active ROM segment.',
-        construction: 'Emitted deterministically by lake exe emit-wasm from Wasm.encodeModuleBytes checkerModule. Rather than leaving a gap between Lean definitions and the file on disk, CheckerWasmFile.lean embeds the committed bytes via include_bytes and CheckerWasm.lean proves byte-for-byte equality inside Lean’s kernel.',
-        signature: '-- Binary facts verified by scripts/audit.sh + CheckerWasm.lean\nSize:    1,073,073 bytes\nSHA-256: 96a378d8b099c5dfc088193e74411781dbc1591a00759002767bd93e0582c502\nExports: mem_in, mem_pb, mem_sol, mem_out, mem_buf, status,\n         ca_start, ca_start_c, ca_start_a, ca_start_ac, ca_check_b',
+        shortSub: '1,862,910 B · 209 mem64 · ≤18 frames',
+        subtitle: 'checker.wasm · SHA-256 c01e041c…95c',
+        role: 'The literal iterative WebAssembly 3.0 (memory64 + multi-memory + call_indirect) binary committed to the repository and executed by Node.js and browsers. Contains 209 64-bit linear memories (flag 0x05, 16 GiB/memory, incl. memStack), 1 funcref table + 1 active elem segment, 239 globals, 4,274 functions, and an i64.const 0 active ROM segment.',
+        construction: 'Emitted deterministically by lake exe emit-wasm from Wasm.encodeModuleBytes checkerModule. Rather than leaving a gap between Lean definitions and the file on disk, CheckerWasmFile.lean embeds the committed bytes via include_wasm_file and CheckerWasm.lean proves byte-for-byte equality inside Lean’s kernel.',
+        signature: '-- Binary facts verified by scripts/audit.sh + CheckerWasm.lean\nSize:    1,862,910 bytes (209 mem64 · 1 table · 1 elem · 4,274 fns)\nSHA-256: c01e041c9b8f48bfd93773d1cf11267c248dc254e9ce00e67c750ef587aab95c\nExports: mem_in, mem_pb, mem_sol, mem_out, mem_buf, status,\n         ca_start, ca_start_c, ca_start_a, ca_start_ac, ca_check_b',
         axioms: 'Executed by host Wasm64 engine (V8 / browser); bridged into Lean by checkerWasm_decode',
         links: [
-          { path: 'checker.wasm', note: 'Committed Wasm64 binary' },
+          { path: 'checker.wasm', note: 'Committed iterative Wasm64 binary' },
           { path: 'ConAguaWasm/Emit/Main.lean#L12', note: 'Deterministic emitter' },
-          { path: 'ConAguaWasm/Bridge/CheckerWasmFile.lean#L1', note: 'include_bytes embedding' }
+          { path: 'ConAguaWasm/Bridge/CheckerWasmFile.lean#L1', note: 'include_wasm_file embedding' }
         ]
       },
 
@@ -516,15 +525,15 @@
         title: 'Split Binary Decode Proof',
         shortSub: 'CheckerWasm + 18 rfl shards',
         subtitle: 'ConAguaWasm/Bridge/CheckerWasm.lean · EncodeSplit.lean · Part0..17',
-        role: 'Proves directly in Lean’s kernel that the committed 1,073,073-byte checker.wasm equals Wasm.encodeModuleBytes checkerModule and decodes back to checkerModule via Wasm.decodeModuleBytes.',
-        construction: 'To avoid O(N²) kernel reduction on a 1.07 MB ByteArray without ever touching native_decide, EncodeSplit.lean splits module encoding across function chunks. Meta.lean generates 18 parallel kernel-checked shards (CheckerWasmPart0..17) plus CheckerWasmHeader, each proved by pure rfl, then combined with BinWfProof + Roundtrip.',
+        role: 'Proves directly in Lean’s kernel that the committed 1,862,910-byte checker.wasm equals Wasm.encodeModuleBytes checkerModule and decodes back to checkerModule via Wasm.decodeModuleBytes.',
+        construction: 'To avoid O(N²) kernel reduction on a 1.86 MB ByteArray without ever touching native_decide, EncodeSplit.lean splits module encoding across function chunks (with linear-time sec3UserTypes). Meta.lean generates 18 parallel kernel-checked shards (CheckerWasmPart0..17) plus CheckerWasmHeader, each proved by pure rfl, then combined with BinWfProof + Roundtrip.',
         signature: 'theorem checkerWasmBytes_eq :\n  checkerWasmBytes = Wasm.encodeModuleBytes checkerModule\n\ntheorem checkerWasm_decode :\n  Wasm.decodeModuleBytes checkerWasmBytes = some checkerModule',
         axioms: '[propext, Classical.choice, Quot.sound] (#guard_msgs)',
         links: [
-          { path: 'ConAguaWasm/Bridge/CheckerWasm.lean#L76', note: 'checkerWasmBytes_eq' },
-          { path: 'ConAguaWasm/Bridge/CheckerWasm.lean#L95', note: 'checkerWasm_decode' },
-          { path: 'ConAguaWasm/Bridge/EncodeSplit.lean#L57', note: 'Split encoding lemma' },
-          { path: 'ConAguaWasm/Compiler/BinWfProof.lean#L967', note: 'Binary well-formedness' }
+          { path: 'ConAguaWasm/Bridge/CheckerWasm.lean#L77', note: 'checkerWasmBytes_eq' },
+          { path: 'ConAguaWasm/Bridge/CheckerWasm.lean#L96', note: 'checkerWasm_decode' },
+          { path: 'ConAguaWasm/Bridge/EncodeSplit.lean#L141', note: 'Split encoding lemma' },
+          { path: 'ConAguaWasm/Compiler/BinWfProof.lean#L1228', note: 'Binary well-formedness' }
         ]
       },
       {
@@ -535,34 +544,36 @@
         x: 274, y: 144, w: 232, h: 64,
         title: 'Encoder / Decoder Roundtrip',
         shortSub: 'Wasm.Encode · Wasm.Roundtrip',
-        subtitle: 'ConAguaWasm/Wasm/Encode.lean (235 LOC) · Roundtrip.lean (817 LOC)',
+        subtitle: 'ConAguaWasm/Wasm/Encode.lean (249 LOC) · Roundtrip.lean (864 LOC)',
         role: 'Proves that for every binary-well-formed Wasm64 Module m, encoding m to Wasm 3.0 bytes and decoding with decodeModuleBytes recovers exactly some m.',
-        construction: 'Proves exact inverse lemmas bottom-up across bounded ULEB128/SLEB128 (SpecTec 5.1 BuN/BsN byte limits), memory64 limits (flags 0x04/0x05), multi-memory MemArg (bit 0x40), all 62 Wasm instructions, nested blocks/loops/ifs, active data segments (i64.const 0), local-count < 2^32 bounds, and all optional module sections.',
+        construction: 'Proves exact inverse lemmas bottom-up across bounded ULEB128/SLEB128 (SpecTec 5.1 BuN/BsN byte limits), memory64 limits (flags 0x04/0x05), funcref Table (Sec 0x04) & active Elem (Sec 0x09), multi-memory MemArg (bit 0x40), all 63 Wasm instructions (incl. call_indirect), nested blocks/loops/ifs, active data segments (i64.const 0), local-count < 2^32 bounds, and all optional sections.',
         signature: 'theorem decodeModuleBytes_encodeModuleBytes\n  (m : Module) (hwf : m.BinWf) :\n  decodeModuleBytes (encodeModuleBytes m) = some m',
         axioms: '[propext, Classical.choice, Quot.sound]',
         links: [
-          { path: 'ConAguaWasm/Wasm/Roundtrip.lean#L813', note: 'decodeModuleBytes_encodeModuleBytes' },
-          { path: 'ConAguaWasm/Wasm/Roundtrip.lean#L701', note: 'decodeModule_encodeModule' },
-          { path: 'ConAguaWasm/Wasm/Encode.lean#L220', note: 'encodeModule / encodeModuleBytes' }
+          { path: 'ConAguaWasm/Wasm/Roundtrip.lean#L860', note: 'decodeModuleBytes_encodeModuleBytes' },
+          { path: 'ConAguaWasm/Wasm/Roundtrip.lean#L762', note: 'decodeModule_encodeModule' },
+          { path: 'ConAguaWasm/Wasm/Encode.lean#L233', note: 'encodeModule / encodeModuleBytes' }
         ]
       },
       {
         id: 'validate',
-        tier: 'Tier 2 · Static Type Validation',
+        tier: 'Tier 2 · Validation & O(1) Call Depth',
         trust: 'verified',
         trustLabel: 'Kernel-Verified',
         x: 524, y: 144, w: 232, h: 64,
-        title: 'Wasm 3.0 Static Validator',
-        shortSub: 'Wasm.Validate · ValidateProof',
-        subtitle: 'ConAguaWasm/Wasm/Validate.lean (399 LOC) · ValidateProof.lean (1,756 LOC)',
-        role: 'Pure in-Lean WebAssembly 3.0 (memory64 + multi-memory) static type & index validator, proved true symbolically for every compiled checker module and instantiated on checker.wasm.',
-        construction: 'validateModule verifies section indices, memory64 limits, active data segment offset types, export bounds, and polymorphic operand-stack typing (including unreachable polymorphism) for all 62 instructions. Cross-checked against 84/84 W3C assert_invalid modules (0 false accepts).',
-        signature: 'theorem validateModule_compileCheckerModule\n  (hp : ProgWasmWf tab fnTree p)\n  (hcfg : DriverCfgWf tab fnTree p cfg) (hnres : 1 ≤ tab.nres) :\n  validateModule (compileCheckerModule tab fnTree p cfg) = true',
+        title: 'Static Validator & Call-Depth Bound',
+        svgTitle: 'Validator & O(1) Depth',
+        shortSub: 'ValidateProof · CallDepthProof ≤17',
+        subtitle: 'Wasm/Validate (432) · ValidateProof (2,316) · CallDepthProof (1,447 LOC)',
+        role: 'Pure in-Lean WebAssembly 3.0 static type/index validator PLUS static call-graph depth proof certifying that every exported entrypoint executes in ≤ 17 nested calls (≤ 18 host frames) across both .call and .call_indirect.',
+        construction: 'validateModule verifies section indices, table/elem/call_indirect signatures, memory64 limits, active data segments, export bounds, and polymorphic stack typing for all 63 instructions (102/102 W3C assert_invalid, 0 false accepts). CallDepthProof proves HasMaxCallDepth ≤ maxDirectRank + 4 = 17 via the kernel-checked directRank DAG.',
+        signature: 'theorem validateModule_compileCheckerModule ...\n  validateModule (compileCheckerModule tab fnTree p cfg) = true\n\ntheorem compileCheckerModule_bounded_call_depth ...\n  HasMaxCallDepth mod (maxDirectRank + 4) idx  -- ≤ 17 nested calls',
         axioms: '[propext, Classical.choice, Quot.sound] (#guard_msgs)',
         links: [
-          { path: 'ConAguaWasm/Wasm/Validate.lean#L303', note: 'validateModule' },
-          { path: 'ConAguaWasm/Wasm/Validate.lean#L95', note: 'validateInstr' },
-          { path: 'ConAguaWasm/Compiler/ValidateProof.lean#L1672', note: 'validateModule_compileCheckerModule' }
+          { path: 'ConAguaWasm/Wasm/Validate.lean#L333', note: 'validateModule' },
+          { path: 'ConAguaWasm/Wasm/Validate.lean#L97', note: 'validateInstr (63 ops)' },
+          { path: 'ConAguaWasm/Compiler/ValidateProof.lean#L2208', note: 'validateModule_compileCheckerModule' },
+          { path: 'ConAguaWasm/Compiler/CallDepthProof.lean#L1323', note: 'compileCheckerModule_bounded_call_depth' }
         ]
       },
 
@@ -575,17 +586,17 @@
         x: 24, y: 266, w: 232, h: 68,
         title: 'Wasm64 AST, Semantics & Decoder',
         svgTitle: 'Wasm64 Core (TCB)',
-        shortSub: '62 instrs · W3C 6,255/6,255',
-        subtitle: 'ConAguaWasm/Wasm/{Syntax,Semantics,Decode}.lean (1,594 LOC)',
-        role: 'Our self-contained formal model of WebAssembly 3.0 (memory32 + memory64 + multi-memory) in Lean 4: syntax, big-step fuel-indexed operational semantics with a nondeterministic GrowOracle, and SpecTec-aligned binary decoder.',
-        construction: 'Universally quantifies over GrowOracle so soundness holds for ANY host memory growth decision. Validated directly against the official W3C WebAssembly 3.0 spec test suite (164 .wast files, 6,255/6,255 PASS across all 62/62 instructions, 711/711 assert_malformed, 84/84 assert_invalid, 4,991/4,991 assert_return, 97/97 assert_trap) and mechanically cross-checked against W3C SpecTec (62/62 exact matches, 0 mismatches). Once a community-approved Lean 4 Wasm 3.0 semantics (memory64 + multi-memory) is available, it drops in via a single refinement bridge without rewriting compiler proofs (see DESIGN.md §2.1).',
+        shortSub: '63 instrs · W3C 6,882/6,882',
+        subtitle: 'ConAguaWasm/Wasm/{Syntax,Semantics,Decode}.lean (2,408 LOC)',
+        role: 'Our self-contained formal model of WebAssembly 3.0 (memory32 + memory64 + multi-memory + funcref table / call_indirect) in Lean 4: syntax, big-step fuel-indexed operational semantics with a nondeterministic GrowOracle, and SpecTec-aligned binary decoder.',
+        construction: 'Universally quantifies over GrowOracle so soundness holds for ANY host memory growth decision. Validated directly against the official W3C WebAssembly 3.0 spec test suite (164 .wast files, 6,882/6,882 PASS across all 63/63 instructions, 711/711 assert_malformed, 102/102 assert_invalid, 5,124/5,124 assert_return, 537/537 assert_trap) and mechanically cross-checked against W3C SpecTec (63/63 exact matches, 0 mismatches). Once a community-approved Lean 4 Wasm 3.0 semantics is available, it drops in via a single refinement bridge (see DESIGN.md §2.1).',
         signature: 'def evalInstr (mod : Module) (oracle : GrowOracle) (fuel : Nat) ...\ndef instantiate (mod : Module) : Option Store\ndef invokeExport (mod : Module) (oracle : GrowOracle) (fuel : Nat)\n  (name : String) (args : List Val) (st : Store) : CallResult\ndef decodeModuleBytes (bs : ByteArray) : Option Module',
-        axioms: 'Specification / Minimal TCB (W3C 6,255/6,255 PASS · SpecTec 62/62 MATCH)',
+        axioms: 'Specification / Minimal TCB (W3C 6,882/6,882 PASS · SpecTec 63/63 MATCH)',
         links: [
-          { path: 'ConAguaWasm/Wasm/Syntax.lean#L59', note: 'Instr (62 instructions)' },
-          { path: 'ConAguaWasm/Wasm/Semantics.lean#L665', note: 'evalInstr / instantiate' },
-          { path: 'ConAguaWasm/Wasm/Decode.lean#L380', note: 'decodeModuleBytes (SpecTec 5.1-5.4)' },
-          { path: 'ConAguaWasm/Test/SpecRunner.lean#L126', note: 'Lean W3C 3.0 spec runner' },
+          { path: 'ConAguaWasm/Wasm/Syntax.lean#L59', note: 'Instr (63 instructions)' },
+          { path: 'ConAguaWasm/Wasm/Semantics.lean#L697', note: 'evalInstr / call_indirect / instantiate' },
+          { path: 'ConAguaWasm/Wasm/Decode.lean#L411', note: 'decodeModuleBytes (SpecTec 5.1-5.4)' },
+          { path: 'ConAguaWasm/Test/SpecRunner.lean#L375', note: 'Lean W3C 3.0 spec runner' },
           { path: 'scripts/run-w3c-spec-tests.py', note: '164-file W3C test harness' },
           { path: 'scripts/crosscheck-spectec.py', note: 'SpecTec 3.0 cross-checker' },
           { path: 'DESIGN.md', note: 'TCB, WasmCert-Coq & community Lean 4 upgrade path (§2.1)' }
@@ -593,24 +604,25 @@
       },
       {
         id: 'compiler_def',
-        tier: 'Tier 3 · Verified Compiler',
+        tier: 'Tier 3 · Verified Iterative Compiler',
         trust: 'verified',
         trustLabel: 'Kernel-Verified',
         x: 274, y: 266, w: 232, h: 68,
-        title: 'L → Wasm64 Compiler & Drivers',
-        svgTitle: 'L → Wasm64 Compiler',
-        shortSub: 'Layout · Helpers · Compile',
-        subtitle: 'ConAguaWasm/Compiler/{Layout,Helpers,Compile,Driver,Wf}.lean (1,654 LOC)',
-        role: 'Compiles any well-formed ConAgua L program into a Wasm64 multi-memory module with 208 64-bit memories, 234 globals, demand-grown word/byte helpers, and 5 exported drivers.',
-        construction: 'Maps every L byte array and 64-bit word array to its own dedicated Wasm64 linear memory (zero pointer aliasing by construction!), adds mem_rom (data segment), mem_sol (compare input), and mem_buf (parallel snapshot), and guards writes to frozen Phase A memories with an in-Wasm gFrozenRO check.',
-        signature: 'def compileCheckerModule (tab : L.Tab) (fnTree : L.NTree)\n  (p : L.Prog) (cfg : DriverConfig) : Wasm.Module\n\ndef checkerModule : Wasm.Module :=\n  compileCheckerModule checkerTab checkerFnTree checkerProgI checkerDriverConfig',
+        title: 'Iterative L → Wasm64 Compiler & Drivers',
+        svgTitle: 'Iterative L → Wasm64',
+        shortSub: 'IterCfg · memStack · fnTrampoline',
+        subtitle: 'Compiler/{Layout,Helpers,IterCfg,Compile,Driver,Wf}.lean (2,267 LOC)',
+        role: 'Compiles any well-formed ConAgua L program into a provably iterative Wasm64 multi-memory module with 209 64-bit memories (incl. 16 GiB memStack), 1 funcref table, 239 globals, 889 direct bottom-DAG user fns, 1,132 CFG trampoline user fns, and 5 exported drivers.',
+        construction: 'Stratifies user functions via directRank (certified in CheckerRankPart0..3): bottom-DAG functions (rank 1..13) compile natively for full speed, while recursive/caller functions (rank 0) lower only non-direct call paths into minimal CFG blocks dispatched by fnTrampoline via call_indirect with activation frames in 16 GiB memStack. Frozen Phase A arenas stay guarded in-Wasm by gFrozenRO.',
+        signature: 'def lowerStmtToCfg (fnTree : L.NTree) (nlocalsArr directRank : Array Nat) ...\ndef mkFnTrampoline : Func  -- O(1) host-stack call_indirect loop\ndef compileCheckerModule (tab : L.Tab) (fnTree : L.NTree)\n  (p : L.Prog) (cfg : DriverConfig) : Wasm.Module',
         axioms: '[propext, Classical.choice, Quot.sound]',
         links: [
-          { path: 'ConAguaWasm/Compiler/Layout.lean#L27', note: 'capPages (16 GiB) & layout' },
-          { path: 'ConAguaWasm/Compiler/Helpers.lean#L185', note: 'frozenGuard & memory helpers' },
+          { path: 'ConAguaWasm/Compiler/Layout.lean#L27', note: 'capPages (16 GiB) & 209-mem layout' },
+          { path: 'ConAguaWasm/Compiler/Helpers.lean#L369', note: 'mkFnTrampoline & mkFnStackGrow' },
+          { path: 'ConAguaWasm/Compiler/IterCfg.lean#L173', note: 'lowerStmtToCfg & directRankWf' },
           { path: 'ConAguaWasm/Compiler/Compile.lean#L145', note: 'compileStmt / compileExpr' },
-          { path: 'ConAguaWasm/Compiler/Driver.lean#L424', note: 'compileCheckerModule' },
-          { path: 'ConAguaWasm/Bridge/CheckerWf.lean#L22', note: 'checkerProgI_wasmWf' }
+          { path: 'ConAguaWasm/Compiler/Driver.lean#L429', note: 'compileCheckerModule' },
+          { path: 'ConAguaWasm/Bridge/CheckerWf.lean#L29', note: 'checkerProgI_wasmWf & checkerDirectRank_wf' }
         ]
       },
       {
@@ -619,40 +631,42 @@
         trust: 'verified',
         trustLabel: 'Kernel-Verified',
         x: 524, y: 266, w: 232, h: 68,
-        title: 'MemRel & Memory Helper Proofs',
-        svgTitle: 'MemRel & Helper Proofs',
-        shortSub: 'Zero-tailed MemRel · gFrozenRO',
-        subtitle: 'ConAguaWasm/Compiler/{Rel,HelpersProof}.lean (3,020 LOC)',
-        role: 'Defines the formal refinement relation MemRel between L’s infinite zero-tailed arrays and Wasm64’s demand-grown linear memories, and proves every runtime helper (ld64/st64/ld32/st32/ld8/st8/mulhi/ROM/tiered access) refines L.',
-        construction: 'Each Wasm64 memory starts small and grows on demand via memory.grow (i64). MemRel states that every in-bounds word equals L’s memory and every out-of-bounds word in L is zero—preserved identically across arbitrary GrowOracle successes (and failing cleanly via status = 1/3 if growth is denied).',
-        signature: 'structure MemRel (lay : WasmLayout) (st : Wasm.Store) (m : L.Mem) : Prop\ntheorem Arr64Rel.grow ... -- demand growth preserves zero-tail\ntheorem evalCall_fnLd64t ... / evalCall_fnSt64t ...',
+        title: 'MemRel, Helpers & Stack Framing',
+        svgTitle: 'MemRel & Stack Frame',
+        shortSub: 'Zero-tailed MemRel · IterFrame',
+        subtitle: 'Compiler/{Rel,HelpersProof,IterFrame}.lean (4,892 LOC)',
+        role: 'Defines MemRel between L’s zero-tailed arrays and Wasm64’s demand-grown linear memories, TrampWf + stack-frame invariants (IterFrame) for memStack, and proves every runtime helper (ld/st/mulhi/ROM/fnStackGrow) refines L.',
+        construction: 'Each Wasm64 memory starts at 0 pages and grows on demand via i64 memory.grow. MemRel preserves zero-tail equivalence across arbitrary GrowOracle decisions, while IterFrame proves memStack frame allocation, local spill/reload, and frame-chain preservation are disjoint from all 205 L memories.',
+        signature: 'structure MemRel (tab : L.Tab) (Lyt : WasmLayout) (frozenRO : Bool) ...\ntheorem Arr64Rel.grow ... -- demand growth preserves zero-tail\ntheorem evalCall_fnLd64t ... / evalCall_fnStackGrow ...',
         axioms: '[propext, Classical.choice, Quot.sound]',
         links: [
-          { path: 'ConAguaWasm/Compiler/Rel.lean#L410', note: 'MemRel & LFrame' },
+          { path: 'ConAguaWasm/Compiler/Rel.lean#L461', note: 'MemRel & TrampWf' },
           { path: 'ConAguaWasm/Compiler/Rel.lean#L361', note: 'Arr64Rel.grow' },
-          { path: 'ConAguaWasm/Compiler/HelpersProof.lean#L2044', note: 'Tiered helper proofs' }
+          { path: 'ConAguaWasm/Compiler/HelpersProof.lean#L2070', note: 'Tiered helper proofs' },
+          { path: 'ConAguaWasm/Compiler/IterFrame.lean#L1', note: 'memStack frame & spill/reload invariants' }
         ]
       },
 
       // Tier 4
       {
         id: 'expr_stmt',
-        tier: 'Tier 4 · Compiler Correctness',
+        tier: 'Tier 4 · Compiler & Trampoline Simulation',
         trust: 'verified',
         trustLabel: 'Kernel-Verified',
         x: 24, y: 392, w: 232, h: 68,
-        title: 'Expr, Stmt & Function Simulation',
-        svgTitle: 'Expr, Stmt & Fn Proofs',
-        shortSub: 'Backward simulation to L.exec',
-        subtitle: 'ConAguaWasm/Compiler/{ExprProof,StmtProof}.lean (3,641 LOC)',
-        role: 'Proves backward simulation for all compiled L expressions, conditions, slice/bounds checks, structured loops, byte scans, and recursive function calls.',
-        construction: 'Uses strong induction on Wasm fuel together with LFrame preservation (compiled functions never corrupt unowned globals/memories) and L.exec_mono. Whenever a compiled Wasm64 function returns cleanly with status = 0 or aborts with status = 2, an exact L.exec run produces the same result and related state.',
-        signature: 'theorem evalInstrs_compileExpr ... -- exact expression evaluation\ntheorem evalInstrs_compileStmt ... -- structured control & loops\ntheorem evalCall_compileFn ...     -- backward simulation to L.exec',
+        title: 'Expr, Stmt & Iterative Trampoline Proofs',
+        svgTitle: 'Direct & Trampoline Proofs',
+        shortSub: 'StmtProof · IterProof → L.exec',
+        subtitle: 'Compiler/{ExprProof,StmtProof,IterProof}.lean (6,813 LOC)',
+        role: 'Proves backward simulation for all direct bottom-DAG functions (ExprProof + StmtProof) AND all CFG-lowered trampoline functions executed iteratively via fnTrampoline + call_indirect (IterProof).',
+        construction: 'Direct calls (rank > 0) simulate directly via evalCall_compileFn; trampoline executions maintain a continuation stack ContStack matching memStack frames and prove by induction on Wasm fuel that every returning or aborting fnTrampoline invocation simulates an exact L.exec derivation.',
+        signature: 'theorem evalInstrs_compileExpr ... -- exact expression evaluation\ntheorem evalCall_compileFn ...     -- direct bottom-DAG simulation\ntheorem evalCall_fnTrampoline ...  -- iterative trampoline → L.exec',
         axioms: '[propext, Classical.choice, Quot.sound]',
         links: [
           { path: 'ConAguaWasm/Compiler/ExprProof.lean#L66', note: 'evalInstrs_compileExpr' },
-          { path: 'ConAguaWasm/Compiler/StmtProof.lean#L1617', note: 'evalInstrs_compileStmt_go' },
-          { path: 'ConAguaWasm/Compiler/StmtProof.lean#L2904', note: 'evalCall_compileFn' }
+          { path: 'ConAguaWasm/Compiler/StmtProof.lean#L1690', note: 'evalInstrs_compileStmt_go' },
+          { path: 'ConAguaWasm/Compiler/StmtProof.lean#L2990', note: 'evalCall_compileFn' },
+          { path: 'ConAguaWasm/Compiler/IterProof.lean#L2715', note: 'evalCall_fnTrampoline' }
         ]
       },
       {
@@ -664,17 +678,17 @@
         title: 'Seq & Single-Parallel Drivers',
         svgTitle: 'Seq & Parallel Drivers',
         shortSub: 'ca_start · _c · _a · check_b',
-        subtitle: 'ConAguaWasm/Compiler/{DriverInit,DriverProof}.lean (4,291 LOC)',
+        subtitle: 'ConAguaWasm/Compiler/{DriverInit,DriverProof}.lean (4,494 LOC)',
         role: 'Proves backward simulation for 4 of the 5 exported drivers: single-file sequential (ca_start), compare sequential (ca_start_c), single-file Phase A (ca_start_a), and single-file Phase B workers (ca_check_b).',
-        construction: 'Proves initial memory setup (DriverInit.lean), input buffer validation, Phase A buffer serialization into mem_out, and WorkerInv preservation across arbitrarily many ca_check_b calls on frozen read-only worker memories (gFrozenRO = 1).',
+        construction: 'Proves initial store/table/memory instantiation (DriverInit.lean), input buffer validation, trampoline invocation of "check" via evalCall_fnTrampoline, Phase A serialization into mem_out, and WorkerInv preservation across arbitrarily many ca_check_b calls with gFrozenRO = 1.',
         signature: 'theorem evalCall_caStart ...  -- single sequential\ntheorem evalCall_caStartC ... -- compare sequential\ntheorem evalCall_caStartA ... -- single parallel Phase A\ntheorem evalCall_caCheckB ... -- single parallel Phase B worker',
         axioms: '[propext, Classical.choice, Quot.sound]',
         links: [
-          { path: 'ConAguaWasm/Compiler/DriverInit.lean#L810', note: 'evalInstrs_emitInitLoadMem' },
-          { path: 'ConAguaWasm/Compiler/DriverProof.lean#L989', note: 'evalCall_caStart' },
-          { path: 'ConAguaWasm/Compiler/DriverProof.lean#L1191', note: 'evalCall_caStartC' },
-          { path: 'ConAguaWasm/Compiler/DriverProof.lean#L1601', note: 'evalCall_caStartA' },
-          { path: 'ConAguaWasm/Compiler/DriverProof.lean#L2280', note: 'evalCall_caCheckB' }
+          { path: 'ConAguaWasm/Compiler/DriverInit.lean#L951', note: 'evalInstrs_emitInitLoadMem' },
+          { path: 'ConAguaWasm/Compiler/DriverProof.lean#L1015', note: 'evalCall_caStart' },
+          { path: 'ConAguaWasm/Compiler/DriverProof.lean#L1219', note: 'evalCall_caStartC' },
+          { path: 'ConAguaWasm/Compiler/DriverProof.lean#L1632', note: 'evalCall_caStartA' },
+          { path: 'ConAguaWasm/Compiler/DriverProof.lean#L2316', note: 'evalCall_caCheckB' }
         ]
       },
       {
@@ -686,15 +700,15 @@
         title: 'Parallel --compare Driver Proof',
         svgTitle: 'Parallel --compare Proof',
         shortSub: 'ca_start_ac · WorkerInv2',
-        subtitle: 'ConAguaWasm/Compiler/DriverProofCompare.lean (2,106 LOC)',
+        subtitle: 'ConAguaWasm/Compiler/DriverProofCompare.lean (2,153 LOC)',
         role: 'Proves backward simulation for parallel --compare: two-phase Phase A (ca_start_ac serializing both challenge & solution buffers into mem_out) and two-phase Phase B workers (ca_check_b switching buffers via gBufPhase).',
-        construction: 'Uses flat O(1) evalInstrs_append segment peeling to verify the 11-stage ca_start_ac driver in 43s. Defines WorkerInv2 tracking lazy buffer loads (gBufPhase = 0 → 1 for challenge jobs, 1 → 2 for solution jobs) while proving gFrozenRO keeps frozen arenas untouched across every worker job.',
+        construction: 'Uses flat O(1) evalInstrs_append segment peeling to verify the 11-stage ca_start_ac driver in 54s. Defines WorkerInv2 tracking lazy buffer loads (gBufPhase = 0 → 1 for challenge jobs, 1 → 2 for solution jobs) while proving gFrozenRO keeps frozen arenas untouched and TrampWf holds across every worker job.',
         signature: 'theorem evalCall_caStartAC ... -- parallel compare Phase A\nstructure WorkerInv2 ...       -- two-phase worker invariant\ntheorem evalCall_caCheckB2 ... -- phase 1 & phase 2 worker jobs',
         axioms: '[propext, Classical.choice, Quot.sound]',
         links: [
           { path: 'ConAguaWasm/Compiler/DriverProofCompare.lean#L201', note: 'evalCall_caStartAC' },
-          { path: 'ConAguaWasm/Compiler/DriverProofCompare.lean#L582', note: 'WorkerInv2' },
-          { path: 'ConAguaWasm/Compiler/DriverProofCompare.lean#L1453', note: 'evalCall_caCheckB2' }
+          { path: 'ConAguaWasm/Compiler/DriverProofCompare.lean#L585', note: 'WorkerInv2' },
+          { path: 'ConAguaWasm/Compiler/DriverProofCompare.lean#L1493', note: 'evalCall_caCheckB2' }
         ]
       },
 
@@ -714,7 +728,7 @@
         axioms: '[propext, Classical.choice, Quot.sound]',
         links: [
           { path: 'ConAguaWasm/Bridge/EndToEnd.lean#L531', note: 'Phase A / Pool lifting' },
-          { path: 'ConAguaWasm/Bridge/CompareThreads.lean#L1324', note: 'liftPool2 (two-phase compare)' },
+          { path: 'ConAguaWasm/Bridge/CompareThreads.lean#L1325', note: 'liftPool2 (two-phase compare)' },
           { path: 'DESIGN.md', note: 'Full refinement stack diagram' }
         ]
       },
@@ -749,7 +763,7 @@
         shortSub: '12 E2E theorems on checkerWasmBytes',
         subtitle: 'ConAguaWasm/Bridge/EndToEnd.lean (871 LOC)',
         role: 'Composes checkerWasm_decode + DriverProof + ConAgua + ConLeche into 12 end-to-end theorems stated directly on the committed Wasm64 binary bytes: accepts, model_exists, no_False, and verdict across single-file, --compare, and parallel modes.',
-        construction: 'Every theorem quantifies over an arbitrary decoded Wasm.Module, exported memories/globals, and arbitrary GrowOracle. Rewriting with checkerWasm_decode pins mod = checkerModule, DriverProof lifts execution to L, and ConAgua/ConLeche yield IsModel V, ¬False, or exact TwinVerdict.',
+        construction: 'Every theorem quantifies over an arbitrary decoded Wasm.Module, exported memories/globals, and arbitrary GrowOracle. Rewriting with checkerWasm_decode pins mod = checkerModule, DriverProof lifts iterative trampoline execution to L, and ConAgua/ConLeche yield IsModel V, ¬False, or exact TwinVerdict.',
         signature: 'checkerWasm_{accepts, model_exists, no_False, verdict}\ncheckerWasm_compare_{accepts, model, no_False, verdict}\ncheckerWasm_threads_{accept, model, no_False, verdict}',
         axioms: '[propext, Classical.choice, Quot.sound] (12 #guard_msgs)',
         links: [
@@ -761,22 +775,23 @@
       },
       {
         id: 'e2e_4',
-        tier: 'Tier 6 · End-to-End (4 / 16) + Static Validity',
+        tier: 'Tier 6 · End-to-End (4 / 16) + Validity + O(1) Depth',
         trust: 'verified',
         trustLabel: 'Kernel-Verified',
         x: 404, y: 644, w: 332, h: 80,
-        title: 'Parallel --compare & Static Validation Theorems',
-        shortSub: '4 parallel-compare E2E + checkerModule/Wasm_valid',
-        subtitle: 'ConAguaWasm/Bridge/CompareThreads.lean (1,659 LOC)',
-        role: 'Completes all 16/16 end-to-end theorems with parallel --compare (accept, model, no_False, verdict) and instantiates the in-Lean static validator on checkerModule and committed checkerWasmBytes.',
-        construction: 'Lifts two-phase Wasm worker execution via evalCall_caStartAC + evalCall_caCheckB2 + liftPool2 into ConAgua’s pure L-level CompareTwinThr / CompareTwinVerdict (zero Kraken/x86 imports!), and proves checkerWasm_valid by combining checkerWasm_decode with validateModule_compileCheckerModule.',
-        signature: 'checkerWasm_compare_threads_{accept, model, no_False, verdict}\ncheckerModule_valid : Wasm.validateModule checkerModule = true\ncheckerWasm_valid : ∃ mod, decodeModuleBytes checkerWasmBytes = some mod\n                         ∧ Wasm.validateModule mod = true',
-        axioms: '[propext, Classical.choice, Quot.sound] (6 #guard_msgs)',
+        title: 'Parallel --compare, Validation & O(1) Depth',
+        shortSub: '4 compare-par + valid + call_depth ≤17',
+        subtitle: 'ConAguaWasm/Bridge/CompareThreads.lean (1,685 LOC)',
+        role: 'Completes all 16/16 end-to-end theorems with parallel --compare (accept, model, no_False, verdict), instantiates Wasm.validateModule on checkerWasmBytes, and certifies statically bounded host Wasm call depth ≤ 17 nested calls (≤ 18 frames).',
+        construction: 'Lifts two-phase Wasm worker execution via evalCall_caStartAC + evalCall_caCheckB2 + liftPool2 into ConAgua’s pure L-level CompareTwinThr / CompareTwinVerdict (zero Kraken/x86 imports!), proves checkerWasm_valid via validateModule_compileCheckerModule, and proves checkerWasm_bounded_call_depth via compileCheckerModule_bounded_call_depth.',
+        signature: 'checkerWasm_compare_threads_{accept, model, no_False, verdict}\ncheckerModule_valid / checkerWasm_valid\ncheckerWasm_bounded_call_depth : ∃ mod, decode ... = some mod ∧\n  ∀ exp ∈ mod.exports, HasMaxCallDepth mod (maxDirectRank + 4) idx',
+        axioms: '[propext, Classical.choice, Quot.sound] (7 #guard_msgs)',
         links: [
-          { path: 'ConAguaWasm/Bridge/CompareThreads.lean#L1412', note: 'checkerWasm_compare_threads_accept' },
-          { path: 'ConAguaWasm/Bridge/CompareThreads.lean#L1472', note: 'model · no_False · verdict' },
-          { path: 'ConAguaWasm/Bridge/CompareThreads.lean#L1630', note: 'checkerModule_valid / checkerWasm_valid' },
-          { path: 'ConAguaWasm/Bridge/CompareThreads.lean#L1642', note: '6 axiom #guard_msgs' }
+          { path: 'ConAguaWasm/Bridge/CompareThreads.lean#L1413', note: 'checkerWasm_compare_threads_accept' },
+          { path: 'ConAguaWasm/Bridge/CompareThreads.lean#L1473', note: 'model · no_False · verdict' },
+          { path: 'ConAguaWasm/Bridge/CompareThreads.lean#L1631', note: 'checkerModule_valid / checkerWasm_valid' },
+          { path: 'ConAguaWasm/Bridge/CompareThreads.lean#L1656', note: 'checkerWasm_bounded_call_depth (≤18 frames)' },
+          { path: 'ConAguaWasm/Bridge/CompareThreads.lean#L1664', note: '7 axiom #guard_msgs' }
         ]
       }
     ];
@@ -945,7 +960,7 @@
           badge.setAttribute('fill', '#0d684c');
           badge.textContent = n.id === 'e2e_12'
             ? '✓ 12 #guard_msgs · propext, choice, Quot.sound'
-            : '✓ 6 #guard_msgs · propext, choice, Quot.sound';
+            : '✓ 7 #guard_msgs · propext, choice, Quot.sound';
           g.appendChild(badge);
         }
 
@@ -1109,12 +1124,12 @@
         {
           short: 'Host Input Load',
           title: 'Step 1 · Instantiate checker.wasm & Load Export Bytes',
-          desc: 'The host instantiates checker.wasm (initializing the active i64.const 0 ROM data segment) and copies the NDJSON proof export into mem_in and the Nat-op pin table into mem_pb.',
+          desc: 'The host instantiates checker.wasm (initializing the active i64.const 0 ROM data segment and funcref table 0) and copies the NDJSON proof export into mem_in and the Nat-op pin table into mem_pb.',
           states: [
             { label: 'mem_in / mem_pb', val: 'NDJSON bytes b · pins.bin pb' },
             { label: 'gFrozenRO', val: '0 (unlocked, sequential)' },
-            { label: 'status global', val: '0 (ready)' },
-            { label: 'Wasm64 Capacity', val: '208 mem64 × 16 GiB max' }
+            { label: 'Iterative Stack', val: 'memStack (16 GiB) · ≤ 18 host frames' },
+            { label: 'Wasm64 Capacity', val: '209 mem64 × 16 GiB max' }
           ],
           theorem: 'WasmSingleRun + checkerWasm_decode',
           link: 'ConAguaWasm/Bridge/EndToEnd.lean#L86'
@@ -1122,22 +1137,22 @@
         {
           short: 'Invoke ca_start',
           title: 'Step 2 · Run Exported ca_start(b.size, pb.size)',
-          desc: 'ca_start validates buffer bounds, initializes L byte/word lengths, and executes the compiled ConAgua checker sequentially. Demand-grown 64-bit helpers automatically call memory.grow (i64) as needed.',
+          desc: 'ca_start validates buffer bounds, initializes L byte/word lengths, and dispatches "check" through fnTrampoline (call_indirect over table 0 with frames on memStack). Bottom-DAG helpers run natively while recursive calls never grow the host stack.',
           states: [
             { label: 'Entrypoint', val: 'ca_start(i64 bLen, i64 pbLen) → i64' },
-            { label: 'Invariant', val: 'MemRel + LocRel + LFrame' },
+            { label: 'Invariant', val: 'MemRel + TrampWf + ContStack' },
             { label: 'Growth Policy', val: 'Quantified ∀ GrowOracle' },
-            { label: 'Simulation', val: 'evalCall_caStart → L.exec' }
+            { label: 'Simulation', val: 'evalCall_caStart → evalCall_fnTrampoline → L.exec' }
           ],
           theorem: 'evalCall_caStart',
-          link: 'ConAguaWasm/Compiler/DriverProof.lean#L989'
+          link: 'ConAguaWasm/Compiler/DriverProof.lean#L1015'
         },
         {
           short: 'Verdict & Soundness',
           title: 'Step 3 · Inspect status & Return Word',
-          desc: 'If status = 0 and return = acceptWord (0), Lean’s kernel guarantees ConLeche parses [b], checkDeclsPure accepts, a set-theoretic model IsModel V exists, and no theorem of type False exists. If status = 2 with class 1/2, TwinVerdict certifies the rejection or decline.',
+          desc: 'If status = 0 and return = acceptWord (0x414343455054), Lean’s kernel guarantees ConLeche parses [b], checkDeclsPure accepts, a set-theoretic model IsModel V exists, and no theorem of type False exists. If status = 2 with class 1/2, TwinVerdict certifies the rejection or decline.',
           states: [
-            { label: 'ACCEPT', val: 'status = 0, ret = 0 → IsModel V & ¬False' },
+            { label: 'ACCEPT', val: 'status = 0, ret = ACCEPT → IsModel V & ¬False' },
             { label: 'REJECT / DECLINE', val: 'status = 2, (k &&& 3) ∈ {1,2} → TwinVerdict' },
             { label: 'EXHAUSTED / ERR', val: 'status ∈ {1, 3} → exit 3 (never unsound)' },
             { label: 'Guarded Axioms', val: 'propext, Classical.choice, Quot.sound' }
@@ -1163,15 +1178,15 @@
         {
           short: 'Invoke ca_start_c',
           title: 'Step 2 · Run ca_start_c(bC.size, bS.size, pb.size)',
-          desc: 'ca_start_c checks the challenge export, copies solution bytes via the verified internal copy helper, checks the solution, and verifies exact theorem/signature correspondence between challenge and solution.',
+          desc: 'ca_start_c checks the challenge export via fnTrampoline, copies solution bytes via the verified internal copy helper, checks the solution, and verifies exact theorem/signature correspondence between challenge and solution.',
           states: [
             { label: 'Entrypoint', val: 'ca_start_c(i64 cLen, i64 sLen, i64 pbLen)' },
-            { label: 'Phase 1', val: 'Verify challenge bC' },
+            { label: 'Phase 1', val: 'Verify challenge bC (≤ 18 host frames)' },
             { label: 'Phase 2', val: 'Copy mem_sol → verify & compare bS' },
             { label: 'Simulation', val: 'evalCall_caStartC → L.exec' }
           ],
           theorem: 'evalCall_caStartC',
-          link: 'ConAguaWasm/Compiler/DriverProof.lean#L1191'
+          link: 'ConAguaWasm/Compiler/DriverProof.lean#L1219'
         },
         {
           short: 'Compare Soundness',
@@ -1191,7 +1206,7 @@
         {
           short: 'Phase A (ca_start_a)',
           title: 'Step 1 · Parse, Index & Serialize Snapshot into mem_out',
-          desc: 'One Wasm64 instance executes ca_start_a(b.size, pb.size). It parses and indexes declarations sequentially, then serializes the immutable read-only arena snapshot into mem_out and returns highBit | nJobs.',
+          desc: 'One Wasm64 instance executes ca_start_a(b.size, pb.size) on the default main thread (≤ 18 host frames). It parses and indexes declarations sequentially, then serializes the immutable read-only arena snapshot into mem_out and returns highBit | nJobs.',
           states: [
             { label: 'Entrypoint', val: 'ca_start_a(bLen, pbLen) → highBit | nJobs' },
             { label: 'mem_out', val: 'Serialized frozen arena snapshot' },
@@ -1199,7 +1214,7 @@
             { label: 'status = 2', val: 'Early reject/decline already certified' }
           ],
           theorem: 'evalCall_caStartA + phaseA_buf_props',
-          link: 'ConAguaWasm/Compiler/DriverProof.lean#L1601'
+          link: 'ConAguaWasm/Compiler/DriverProof.lean#L1632'
         },
         {
           short: 'Broadcast & Freeze',
@@ -1217,7 +1232,7 @@
         {
           short: 'Phase B (ca_check_b)',
           title: 'Step 3 · Verify Every Declaration Job in Parallel',
-          desc: 'Workers invoke ca_check_b(j, bufLen) across all jobs 0 ≤ j < nJobs. Any accidental write to a frozen Phase A arena traps immediately via gFrozenRO. Scratch arenas stay completely private per worker.',
+          desc: 'Workers invoke ca_check_b(bufLen, j) across all jobs 0 ≤ j < nJobs using their private 16 GiB memStack (≤ 18 host frames). Any accidental write to a frozen Phase A arena traps immediately via gFrozenRO.',
           states: [
             { label: 'All Jobs Accept', val: 'TwinAcceptsPooled [b] → IsModel V & ¬False' },
             { label: 'Earliest Failing Job', val: 'jFail aborts, all j < jFail ok → TwinVerdictPooled' },
@@ -1237,7 +1252,7 @@
             { label: 'Entrypoint', val: 'ca_start_ac(cLen, sLen, pbLen)' },
             { label: 'mem_out Layout', val: 'Header + Challenge Image + Solution Image' },
             { label: 'Total Jobs', val: 'nJobs = nC + nS (returned with highBit)' },
-            { label: 'Proof Time', val: 'DriverProofCompare.lean (43s, 0 warnings)' }
+            { label: 'Proof Time', val: 'DriverProofCompare.lean (54s, 0 warnings)' }
           ],
           theorem: 'evalCall_caStartAC',
           link: 'ConAguaWasm/Compiler/DriverProofCompare.lean#L201'
@@ -1249,11 +1264,11 @@
           states: [
             { label: 'gBufPhase', val: '0 → 1 (Challenge snapshot loaded)' },
             { label: 'gFrozenRO', val: '1 (Challenge arenas write-trapped)' },
-            { label: 'Invariant', val: 'WorkerInv2 (phase 1 state)' },
+            { label: 'Invariant', val: 'WorkerInv2 (phase 1 state + TrampWf)' },
             { label: 'Zero x86 Deps', val: '100% pure L-level CompareTwinThr' }
           ],
           theorem: 'WorkerInv2 + evalCall_caCheckB2',
-          link: 'ConAguaWasm/Compiler/DriverProofCompare.lean#L582'
+          link: 'ConAguaWasm/Compiler/DriverProofCompare.lean#L585'
         },
         {
           short: 'Phase 2 Jobs (nC..n-1)',
@@ -1266,7 +1281,7 @@
             { label: 'Guarded Axioms', val: 'propext, Classical.choice, Quot.sound' }
           ],
           theorem: 'checkerWasm_compare_threads_{accept, model, no_False, verdict}',
-          link: 'ConAguaWasm/Bridge/CompareThreads.lean#L1412'
+          link: 'ConAguaWasm/Bridge/CompareThreads.lean#L1413'
         }
       ]
     };
@@ -1340,30 +1355,37 @@
     });
 
     // =========================================================================
-    // 3. COMPLETE 19-THEOREM VERIFICATION MATRIX
+    // 3. COMPLETE 20-THEOREM VERIFICATION MATRIX
     // =========================================================================
     const THEOREMS = [
-      // Binary & Static Validation (3)
+      // Binary, Static Validation & O(1) Call-Stack Depth (4)
       {
         cat: 'binary',
         name: 'checkerWasm_decode',
         mode: 'Binary Bridge',
-        guarantee: 'Wasm.decodeModuleBytes checkerWasmBytes = some checkerModule (exact 1,073,073-byte committed Wasm64 binary).',
-        link: 'ConAguaWasm/Bridge/CheckerWasm.lean#L95'
+        guarantee: 'Wasm.decodeModuleBytes checkerWasmBytes = some checkerModule (exact 1,862,910-byte committed iterative Wasm64 binary).',
+        link: 'ConAguaWasm/Bridge/CheckerWasm.lean#L96'
       },
       {
         cat: 'binary',
         name: 'checkerModule_valid',
         mode: 'Static Validation',
-        guarantee: 'Wasm.validateModule checkerModule = true — compiled 4,272-function Wasm64 module passes the in-Lean Wasm 3.0 type & index validator.',
-        link: 'ConAguaWasm/Bridge/CompareThreads.lean#L1630'
+        guarantee: 'Wasm.validateModule checkerModule = true — compiled 4,274-function iterative Wasm64 module passes the in-Lean Wasm 3.0 validator.',
+        link: 'ConAguaWasm/Bridge/CompareThreads.lean#L1631'
       },
       {
         cat: 'binary',
         name: 'checkerWasm_valid',
         mode: 'Static Validation',
         guarantee: 'Committed checkerWasmBytes decodes to a module mod with Wasm.validateModule mod = true.',
-        link: 'ConAguaWasm/Bridge/CompareThreads.lean#L1635'
+        link: 'ConAguaWasm/Bridge/CompareThreads.lean#L1636'
+      },
+      {
+        cat: 'binary',
+        name: 'checkerWasm_bounded_call_depth',
+        mode: 'O(1) Call-Stack Bound',
+        guarantee: 'Committed checkerWasmBytes decodes to a module where every exported entrypoint has statically bounded host Wasm call depth ≤ maxDirectRank + 4 (= 17 nested calls / ≤ 18 frames) across both .call and .call_indirect.',
+        link: 'ConAguaWasm/Bridge/CompareThreads.lean#L1656'
       },
 
       // Single Sequential (4)
@@ -1462,28 +1484,28 @@
         name: 'checkerWasm_compare_threads_accept',
         mode: 'Compare Parallel (ca_start_ac + 2-phase ca_check_b)',
         guarantee: 'Two-phase Phase A + worker pool accepting all challenge & solution jobs ⇒ TwinComparesAcceptsPooled bC bS.',
-        link: 'ConAguaWasm/Bridge/CompareThreads.lean#L1412'
+        link: 'ConAguaWasm/Bridge/CompareThreads.lean#L1413'
       },
       {
         cat: 'compare_threads',
         name: 'checkerWasm_compare_threads_model',
         mode: 'Compare Parallel (ca_start_ac + 2-phase ca_check_b)',
         guarantee: 'Parallel --compare acceptance ⇒ challenge bC parses and has ConLeche.IsModel V (whatever bS).',
-        link: 'ConAguaWasm/Bridge/CompareThreads.lean#L1472'
+        link: 'ConAguaWasm/Bridge/CompareThreads.lean#L1473'
       },
       {
         cat: 'compare_threads',
         name: 'checkerWasm_compare_threads_no_False',
         mode: 'Compare Parallel (ca_start_ac + 2-phase ca_check_b)',
         guarantee: 'Parallel --compare never accepts a challenge declaring a theorem of type False (whatever bS).',
-        link: 'ConAguaWasm/Bridge/CompareThreads.lean#L1482'
+        link: 'ConAguaWasm/Bridge/CompareThreads.lean#L1483'
       },
       {
         cat: 'compare_threads',
         name: 'checkerWasm_compare_threads_verdict',
         mode: 'Compare Parallel (ca_start_ac + 2-phase ca_check_b)',
         guarantee: 'Phase A abort or earliest failing challenge/solution job jFail (all j < jFail accepted) ⇒ TwinCompareVerdictPooled bC bS (k &&& 3).',
-        link: 'ConAguaWasm/Bridge/CompareThreads.lean#L1491'
+        link: 'ConAguaWasm/Bridge/CompareThreads.lean#L1492'
       }
     ];
 

@@ -165,6 +165,7 @@ def decodeInstrsUntil : Nat → Bool → List UInt8 → Option (List Instr × UI
         | 0x0D => do let (l, r) ← decodeU32 rest; return (.br_if l, r)
         | 0x0F => some (.ret, rest)
         | 0x10 => do let (x, r) ← decodeU32 rest; return (.call x, r)
+        | 0x11 => do let (ty, r1) ← decodeU32 rest; let (tbl, r2) ← decodeU32 r1; return (.call_indirect ty tbl, r2)
         | 0x1A => some (.drop, rest)
         | 0x20 => do let (x, r) ← decodeU32 rest; return (.local_get x, r)
         | 0x21 => do let (x, r) ← decodeU32 rest; return (.local_set x, r)
@@ -251,6 +252,12 @@ def decodeLimits : List UInt8 → Option (Limits × List UInt8)
     return ({ min := mn, max := some mx, is64 := true }, r2)
   | _ => none
 
+def decodeTable : List UInt8 → Option (Limits × List UInt8)
+  | 0x70 :: rest => do
+    let (lim, rem) ← decodeLimits rest
+    if lim.is64 then none else return (lim, rem)
+  | _ => none
+
 def decodeConstInit : List UInt8 → Option (Val × List UInt8)
   | 0x41 :: rest => do
     let (v, r1) ← decodeSLEB32 rest
@@ -276,6 +283,7 @@ def decodeGlobal (bs : List UInt8) : Option (Global × List UInt8) := do
 
 def decodeExportDesc : List UInt8 → Option (ExportDesc × List UInt8)
   | 0x00 :: rest => do let (idx, r) ← decodeU32 rest; return (.func idx, r)
+  | 0x01 :: rest => do let (idx, r) ← decodeU32 rest; return (.table idx, r)
   | 0x02 :: rest => do let (idx, r) ← decodeU32 rest; return (.mem idx, r)
   | 0x03 :: rest => do let (idx, r) ← decodeU32 rest; return (.glob idx, r)
   | _ => none
@@ -284,6 +292,27 @@ def decodeExport (bs : List UInt8) : Option (Export × List UInt8) := do
   let (name, r1) ← decodeName bs
   let (desc, r2) ← decodeExportDesc r1
   return ({ name, desc }, r2)
+
+def decodeElemSeg : List UInt8 → Option (ElemSeg × List UInt8)
+  | 0x00 :: 0x41 :: rest => do
+    let (off, r1) ← decodeSLEB32 rest
+    match r1 with
+    | 0x0B :: r2 =>
+      let (funcs, r3) ← decodeVec decodeU32 r2
+      return ({ tableIdx := 0, offset := off, funcs }, r3)
+    | _ => none
+  | 0x02 :: rest => do
+    let (tidx, r1) ← decodeU32 rest
+    match r1 with
+    | 0x41 :: r2 =>
+      let (off, r3) ← decodeSLEB32 r2
+      match r3 with
+      | 0x0B :: 0x00 :: r4 =>
+        let (funcs, r5) ← decodeVec decodeU32 r4
+        return ({ tableIdx := tidx, offset := off, funcs }, r5)
+      | _ => none
+    | _ => none
+  | _ => none
 
 def decodeLocalDecl (bs : List UInt8) : Option ((Nat × ValType) × List UInt8) := do
   let (cnt, r1) ← decodeU32 bs
@@ -366,14 +395,16 @@ def decodeModule (bs : List UInt8) : Option Module :=
   | 0x00 :: 0x61 :: 0x73 :: 0x6D :: 0x01 :: 0x00 :: 0x00 :: 0x00 :: r0 => do
     let (types, r1) ← decodeOptSection 0x01 decodeFuncType r0
     let (fnTypes, r2) ← decodeOptSection 0x03 decodeU32 r1
-    let (mems, r3) ← decodeOptSection 0x05 decodeLimits r2
+    let (tables, r2t) ← decodeOptSection 0x04 decodeTable r2
+    let (mems, r3) ← decodeOptSection 0x05 decodeLimits r2t
     let (globals, r4) ← decodeOptSection 0x06 decodeGlobal r3
     let (exports, r5) ← decodeOptSection 0x07 decodeExport r4
-    let (codes, r6) ← decodeOptSection 0x0A decodeCodeBody r5
+    let (elems, r5e) ← decodeOptSection 0x09 decodeElemSeg r5
+    let (codes, r6) ← decodeOptSection 0x0A decodeCodeBody r5e
     let (data, r7) ← decodeOptSection 0x0B decodeDataSeg r6
     if !r7.isEmpty then none
     let funcs ← zipFuncs fnTypes codes
-    return { types, funcs, mems, globals, exports, data }
+    return { types, funcs, tables, mems, globals, exports, elems, data }
   | _ => none
 
 /-- Decode a WebAssembly 3.0 binary module from a `ByteArray`. -/

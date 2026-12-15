@@ -133,7 +133,7 @@ def stmtWfNoRom (tab : L.Tab) (fnTree : L.NTree) (paramArity : Array Nat) (nloc 
 
 def fnWfNoRom (tab : L.Tab) (fnTree : L.NTree) (paramArity : Array Nat) (fd : L.FunDecl) : Bool :=
   decide (fd.nparams ≤ fd.nlocals) &&
-  decide (fd.nlocals + 6 < 2 ^ 32) &&
+  decide (3 + fd.nlocals ≤ capWords) &&
   stmtWfNoRom tab fnTree paramArity fd.nlocals fd.body
 
 /-! ## Recomposition soundness theorems -/
@@ -359,5 +359,31 @@ theorem map_flatten_chunks_cons {α β : Type} {f : α → List β}
     (hc : (c.map f).flatten = b) (hcs : (cs.flatten.map f).flatten = bs.flatten) :
     (((c :: cs).flatten).map f).flatten = (b :: bs).flatten := by
   rw [List.flatten_cons, List.map_append, List.flatten_append, hc, hcs]; rfl
+
+theorem map_zipIdx_flatten_nil {α β : Type} (f : α × Nat → List β) (lo : Nat) :
+    ((([] : List α).zipIdx lo).map f).flatten = ([] : List (List β)).flatten := rfl
+
+theorem map_zipIdx_flatten_cons_of {α β : Type} {f : α × Nat → List β} {lo : Nat}
+    {x : α} {xs : List α} {b : List β} {bs : List (List β)}
+    (hx : f (x, lo) = b) (hxs : ((xs.zipIdx (lo + 1)).map f).flatten = bs.flatten) :
+    (((x :: xs).zipIdx lo).map f).flatten = (b :: bs).flatten := by
+  simp [hx, hxs]
+
+theorem map_zipIdx_flatten_append_of {α β : Type} {f : α × Nat → List β} {lo hi : Nat}
+    {c rest : List α} {b : List β} {bs : List (List β)}
+    (hlen : lo + c.length = hi)
+    (hc : ((c.zipIdx lo).map f).flatten = b)
+    (hrest : ((rest.zipIdx hi).map f).flatten = bs.flatten) :
+    (((c ++ rest).zipIdx lo).map f).flatten = (b :: bs).flatten := by
+  rw [List.zipIdx_append, hlen, List.map_append, List.flatten_append, hc, hrest]; rfl
+
+theorem all_zipIdx_nil {α : Type} (P : α × Nat → Bool) (lo : Nat) :
+    (([] : List α).zipIdx lo).all P = true := rfl
+
+theorem all_zipIdx_append_of {α : Type} {P : α × Nat → Bool} {lo hi : Nat}
+    {c rest : List α} (hlen : lo + c.length = hi)
+    (hc : (c.zipIdx lo).all P = true) (hrest : (rest.zipIdx hi).all P = true) :
+    ((c ++ rest).zipIdx lo).all P = true := by
+  rw [List.zipIdx_append, hlen, List.all_append, hc, hrest]; rfl
 
 end ConAguaWasm.Bridge

@@ -139,16 +139,16 @@ private theorem evalInstrs_setOwnedLens' {tab : L.Tab} {Lyt : WasmLayout} {mod :
         evalInstrs mod oracle fuel fnRet lbls
           (xs.flatMap fun a => [.i64_const (UInt64.ofNat capWords), .global_set (Lyt.gLen (tab.pos64 a))])
           [] locs st = .normal [] locs st' ∧
-        st'.mems = st.mems ∧ st'.globals.size = st.globals.size ∧
+        st'.mems = st.mems ∧ st'.tables = st.tables ∧ st'.globals.size = st.globals.size ∧
         (∀ a ∈ xs, st'.globals[Lyt.gLen (tab.pos64 a)]? = some (.i64 (UInt64.ofNat capWords))) ∧
         (∀ g, (∀ a ∈ xs, g ≠ Lyt.gLen (tab.pos64 a)) → st'.globals[g]? = st.globals[g]?)
-  | [], _, st, _, _ => ⟨st, rfl, rfl, rfl, (fun _ h => nomatch h), fun _ _ => rfl⟩
+  | [], _, st, _, _ => ⟨st, rfl, rfl, rfl, rfl, (fun _ h => nomatch h), fun _ _ => rfl⟩
   | a :: xs, hdom, st, hgsz, hty => by
     have haDom := hdom a List.mem_cons_self
     have ⟨_, haLt⟩ := tab.pos64_lt haDom
     have hnb := hm.nbEq; have hnw := hm.nwEq
     have hgaLt : Lyt.gLen (tab.pos64 a) < Lyt.totalGlobals := by
-      simp [WasmLayout.gLen, WasmLayout.totalGlobals, WasmLayout.gBufPhase, WasmLayout.gSolLen]; omega
+      simp [WasmLayout.gLen, WasmLayout.totalGlobals, WasmLayout.gSolLen]; omega
     obtain ⟨va, hva⟩ := hty a List.mem_cons_self
     have hltA := (Array.getElem?_eq_some_iff.mp hva).1
     let st1 := { st with globals := st.globals.set (Lyt.gLen (tab.pos64 a)) (.i64 (UInt64.ofNat capWords)) hltA }
@@ -160,14 +160,14 @@ private theorem evalInstrs_setOwnedLens' {tab : L.Tab} {Lyt : WasmLayout} {mod :
       rw [evalInstrs_cons]; simp only [evalInstr, stepInstr]
       rw [evalInstrs_singleton, evalInstr_global_set_i64 hm oracle fuel fnRet lbls [] locs st hgaLt hva]
     rw [hstep1]; dsimp only []
-    obtain ⟨st', hev', hm', hgsz', hset', hoth'⟩ :=
+    obtain ⟨st', hev', hm', htb', hgsz', hset', hoth'⟩ :=
       evalInstrs_setOwnedLens' hm oracle fuel fnRet lbls locs xs
         (fun x hx => hdom x (List.mem_cons_of_mem _ hx)) st1 (by simp [st1, hgsz])
         (fun x hx => by
           by_cases hxa : Lyt.gLen (tab.pos64 x) = Lyt.gLen (tab.pos64 a)
           · rw [hxa]; exact ⟨UInt64.ofNat capWords, Array.getElem?_set_self hltA⟩
           · rw [Array.getElem?_set_ne hltA (Ne.symm hxa)]; exact hty x (List.mem_cons_of_mem _ hx))
-    refine ⟨st', hev', hm', by simpa [st1] using hgsz', ?_, ?_⟩
+    refine ⟨st', hev', hm', htb', by simpa [st1] using hgsz', ?_, ?_⟩
     · intro x hx
       rcases List.mem_cons.mp hx with hxa | htl
       · subst hxa
@@ -230,7 +230,7 @@ theorem evalCall_caStartAC {tab : L.Tab} {fnTree : L.NTree} {p : L.Prog} {cfg : 
             ∃ e, run (m5.setG cfg.modeGlob 7) = .error e ∧ e ≠ .outOfFuel ∧ e.code = res))))) := by
   intro Lyt run m4_0
   let mod := compileCheckerModule tab fnTree p cfg
-  have hpm : ProgModWf tab Lyt fnTree p mod := compileCheckerModule_progModWf (cfg := cfg) hp
+  have hpm : ProgModWf tab Lyt fnTree p mod := compileCheckerModule_progModWf (cfg := cfg) hp hcfg
   have hm := hpm.toModuleWfFor
   obtain ⟨checkIdx, checkFd, hfind, hget, hlook, hnp⟩ := hcfg.checkIdx
   obtain ⟨st0', hinst', hspec0⟩ := instantiate_compileCheckerModule (cfg := cfg) hp
@@ -293,6 +293,9 @@ theorem evalCall_caStartAC {tab : L.Tab} {fnTree : L.NTree} {p : L.Prog} {cfg : 
                 hOth1 _ (by simp [WasmLayout.memRom]; omega)]; exact hspec0.romRel)
         (by rw [hgl3, hgl2, hgl1]; exact hspec0.g0) (by rw [hgl3, hgl2, hgl1]; exact hspec0.g1)
         (fun i hi1 hi2 => by rw [hgl3, hgl2, hgl1]; exact hspec0.gI64 i hi1 hi2)
+        (loadHostBytes_trampWf hloadPb' (by simp [WasmLayout.memStack]; omega)
+          (loadHostBytes_trampWf hloadS' (by simp [WasmLayout.memSol, WasmLayout.memStack])
+            (loadHostBytes_trampWf hloadC' (by simp [WasmLayout.memStack]; omega) hspec0.trampWf)))
     rw [evalInstrs_append_normal hevInit] at hcall
     have hSzOfFrame : ∀ {mA mA' mB : L.Mem} {stA stB : Store},
         MemRel tab Lyt false mA stA → MemRel tab Lyt false mB stB →
@@ -592,6 +595,7 @@ structure WorkerInv2 (tab : L.Tab) (Lyt : WasmLayout) (cfg : DriverConfig)
       st.globals[Lyt.gStatus]? = some (.i32 0) ∧
       st.globals[Lyt.gFrozenRO]? = some (.i32 0) ∧
       (∀ i, 2 ≤ i → i < Lyt.totalGlobals → st.globals[i]? = some (.i64 0)) ∧
+      TrampStoreWf Lyt st ∧
       r = freshWorkerMem cfg
     else
       let Bcur := if phase = 1 then B else B.extract (B.getD 5 0).toNat B.size
@@ -623,7 +627,8 @@ theorem workerInv2_init {tab : L.Tab} {fnTree : L.NTree} {p : L.Prog} {cfg : Dri
     fun q hq => by rw [hoth q (by simp [WasmLayout.memBuf]; omega)]; exact hspec0.arrMems q hq,
     by rw [hoth Lyt.memRom (by simp [WasmLayout.memRom, WasmLayout.memBuf])]; exact hspec0.romRel,
     by rw [hgl]; exact hspec0.g0, by rw [hgl]; exact hspec0.g1,
-    fun i hi1 hi2 => by rw [hgl]; exact hspec0.gI64 i hi1 hi2, trivial⟩
+    fun i hi1 hi2 => by rw [hgl]; exact hspec0.gI64 i hi1 hi2,
+    loadHostBytes_trampWf hload' (by simp [WasmLayout.memBuf, WasmLayout.memStack]) hspec0.trampWf, trivial⟩
 
 private theorem evalLoop_loadOneFrozenOff {tab : L.Tab} {Lyt : WasmLayout} {mod : Module}
     (hm : ModuleWfFor tab Lyt mod) (oracle : GrowOracle)
@@ -950,7 +955,7 @@ private theorem evalInstrs_emitLoadOneFrozenOff {tab : L.Tab} {Lyt : WasmLayout}
       have ⟨haGe, haLt⟩ := tab.pos64_lt haDom
       have hnb := hm.nbEq; have hnw := hm.nwEq; have hng := hm.ngEq
       have hgaLt : Lyt.gLen (tab.pos64 a) < Lyt.totalGlobals := by
-        simp [WasmLayout.gLen, WasmLayout.totalGlobals, WasmLayout.gBufPhase, WasmLayout.gSolLen]; omega
+        simp [WasmLayout.gLen, WasmLayout.totalGlobals, WasmLayout.gSolLen]; omega
       obtain ⟨oldLen, aMem, haGLen, haGet, haA64⟩ := hrel.arr64Rel a haDom
       have hltA := (Array.getElem?_eq_some_iff.mp haGLen).1
       let st1 := { st with globals := st.globals.set (Lyt.gLen (tab.pos64 a)) (.i64 lenW) hltA }
@@ -997,6 +1002,14 @@ private theorem evalInstrs_emitLoadOneFrozenOff {tab : L.Tab} {Lyt : WasmLayout}
           by dsimp [st1]; rw [Array.getElem?_set_ne hltA (by simp [WasmLayout.gSolLen, WasmLayout.gLen]; omega)]; exact hrel.extraGlobsTy.1,
           by dsimp [st1]; rw [Array.getElem?_set_ne hltA (by simp [WasmLayout.gBufLen, WasmLayout.gSolLen, WasmLayout.gLen]; omega)]; exact hrel.extraGlobsTy.2.1,
           by dsimp [st1]; rw [Array.getElem?_set_ne hltA (by simp [WasmLayout.gBufPhase, WasmLayout.gSolLen, WasmLayout.gLen]; omega)]; exact hrel.extraGlobsTy.2.2⟩
+        trampWf := {
+          stackMem := hrel.trampWf.stackMem
+          trampGlobs := fun g hg1 hg2 => by
+            dsimp [st1]
+            rw [Array.getElem?_set_ne hltA (by simp only [WasmLayout.gFP, WasmLayout.gSolLen, WasmLayout.gLen] at hg1 ⊢; omega)]
+            exact hrel.trampWf.trampGlobs g hg1 hg2
+          tablesEq := hrel.trampWf.tablesEq
+        }
       }
       rw [evalInstrs_singleton, evalInstr_block_empty, evalInstrs_singleton]
       rcases evalLoop_loadOneFrozenOff hm oracle B bufMem hBufRel a haDom baseOff offW.toNat lenW.toNat hRange hLenCap
@@ -1136,11 +1149,11 @@ private theorem caCheckB2_finish {tab : L.Tab} {fnTree : L.NTree} {p : L.Prog} {
       stF.globals[Lyt.gBufPhase]? = some (.i64 (UInt64.ofNat targetPhase)) := by
   intro subLen locsA mPre
   have hfroLt : Lyt.gFrozenRO < Lyt.totalGlobals := by
-    simp [WasmLayout.gFrozenRO, WasmLayout.totalGlobals, WasmLayout.gBufPhase, WasmLayout.gSolLen]
+    simp [WasmLayout.gFrozenRO, WasmLayout.totalGlobals, WasmLayout.gSolLen]
   have hploLt : Lyt.gVar cfg.ploGlob.id < Lyt.totalGlobals := by
-    have := hm.ngEq; have := hcfg.ploLt; simp [WasmLayout.gVar, WasmLayout.totalGlobals, WasmLayout.gBufPhase, WasmLayout.gSolLen]; omega
+    have := hm.ngEq; have := hcfg.ploLt; simp [WasmLayout.gVar, WasmLayout.totalGlobals, WasmLayout.gSolLen]; omega
   have hphiLt : Lyt.gVar cfg.phiGlob.id < Lyt.totalGlobals := by
-    have := hm.ngEq; have := hcfg.phiLt; simp [WasmLayout.gVar, WasmLayout.totalGlobals, WasmLayout.gBufPhase, WasmLayout.gSolLen]; omega
+    have := hm.ngEq; have := hcfg.phiLt; simp [WasmLayout.gVar, WasmLayout.totalGlobals, WasmLayout.gSolLen]; omega
   have hPloNePhi : cfg.ploGlob.id ≠ cfg.phiGlob.id := fun h => hcfg.ploNePhi (by
     rcases hp' : cfg.ploGlob with ⟨pi⟩; rcases hq' : cfg.phiGlob with ⟨qi⟩; simp [hp', hq'] at h; subst h; rfl)
   have hltF := (Array.getElem?_eq_some_iff.mp hrelA.frozenROVal).1
@@ -1265,6 +1278,17 @@ private theorem caCheckB2_finish {tab : L.Tab} {fnTree : L.NTree} {p : L.Prog} {
         by rw [hglOth _ (by simp [WasmLayout.gBufPhase, WasmLayout.gSolLen, WasmLayout.gFrozenRO])
             (by simp [WasmLayout.gBufPhase, WasmLayout.gSolLen, WasmLayout.gVar]; omega) (by simp [WasmLayout.gBufPhase, WasmLayout.gSolLen, WasmLayout.gVar]; omega)]
            exact hrelA.extraGlobsTy.2.2⟩
+      trampWf := {
+        stackMem := hrelA.trampWf.stackMem
+        trampGlobs := fun g hg1 hg2 => by
+          have := hm.ngEq; have := hcfg.ploLt; have := hcfg.phiLt
+          rw [hglOth g
+            (by simp only [WasmLayout.gFP, WasmLayout.gSolLen, WasmLayout.gFrozenRO] at hg1 ⊢; omega)
+            (by simp only [WasmLayout.gFP, WasmLayout.gSolLen, WasmLayout.gVar] at hg1 ⊢; omega)
+            (by simp only [WasmLayout.gFP, WasmLayout.gSolLen, WasmLayout.gVar] at hg1 ⊢; omega)]
+          exact hrelA.trampWf.trampGlobs g hg1 hg2
+        tablesEq := hrelA.trampWf.tablesEq
+      }
     }
   · rw [hglOth _ (by simp [WasmLayout.gBufPhase, WasmLayout.gSolLen, WasmLayout.gFrozenRO])
       (by simp [WasmLayout.gBufPhase, WasmLayout.gSolLen, WasmLayout.gVar]; omega)
@@ -1313,7 +1337,7 @@ private theorem caCheckB2_reload {tab : L.Tab} {fnTree : L.NTree} {p : L.Prog} {
         stMid.globals[Lyt.gBufPhase]? = some (.i64 (UInt64.ofNat targetPhase))) := by
   intro subLen locs1 mPre instrs
   have hfroLt : Lyt.gFrozenRO < Lyt.totalGlobals := by
-    simp [WasmLayout.gFrozenRO, WasmLayout.totalGlobals, WasmLayout.gBufPhase, WasmLayout.gSolLen]
+    simp [WasmLayout.gFrozenRO, WasmLayout.totalGlobals, WasmLayout.gSolLen]
   have hbpLt : Lyt.gBufPhase < Lyt.totalGlobals := by
     simp [WasmLayout.gBufPhase, WasmLayout.totalGlobals]
   have hltF0 := (Array.getElem?_eq_some_iff.mp hrel0.frozenROVal).1
@@ -1340,6 +1364,14 @@ private theorem caCheckB2_reload {tab : L.Tab} {fnTree : L.NTree} {p : L.Prog} {
       by dsimp [stUnl]; rw [Array.getElem?_set_ne hltF0 (by simp [WasmLayout.gSolLen, WasmLayout.gFrozenRO]; omega)]; exact hrel0.extraGlobsTy.1,
       by dsimp [stUnl]; rw [Array.getElem?_set_ne hltF0 (by simp [WasmLayout.gBufLen, WasmLayout.gSolLen, WasmLayout.gFrozenRO])]; exact hrel0.extraGlobsTy.2.1,
       by dsimp [stUnl]; rw [Array.getElem?_set_ne hltF0 (by simp [WasmLayout.gBufPhase, WasmLayout.gSolLen, WasmLayout.gFrozenRO])]; exact hrel0.extraGlobsTy.2.2⟩
+    trampWf := {
+      stackMem := hrel0.trampWf.stackMem
+      trampGlobs := fun g hg1 hg2 => by
+        dsimp [stUnl]
+        rw [Array.getElem?_set_ne hltF0 (by simp only [WasmLayout.gFP, WasmLayout.gSolLen, WasmLayout.gFrozenRO] at hg1 ⊢; omega)]
+        exact hrel0.trampWf.trampGlobs g hg1 hg2
+      tablesEq := hrel0.trampWf.tablesEq
+    }
   }
   have hstepUnl : evalInstrs mod oracle wf 1 [0, 1]
       [.i32_const 0, .global_set Lyt.gFrozenRO] [] locs1 st0 = .normal [] locs1 stUnl := by
@@ -1420,6 +1452,14 @@ private theorem caCheckB2_reload {tab : L.Tab} {fnTree : L.NTree} {p : L.Prog} {
         by dsimp [stLP]; rw [Array.getElem?_set_ne hltBP (by simp [WasmLayout.gSolLen, WasmLayout.gBufPhase])]; exact hrelL.extraGlobsTy.1,
         by dsimp [stLP]; rw [Array.getElem?_set_ne hltBP (by simp [WasmLayout.gBufLen, WasmLayout.gBufPhase, WasmLayout.gSolLen])]; exact hrelL.extraGlobsTy.2.1,
         ⟨UInt64.ofNat targetPhase, Array.getElem?_set_self hltBP⟩⟩
+      trampWf := {
+        stackMem := hrelL.trampWf.stackMem
+        trampGlobs := fun g hg1 hg2 => by
+          dsimp [stLP]
+          rw [Array.getElem?_set_ne hltBP (by simp only [WasmLayout.gFP, WasmLayout.gBufPhase] at hg1 ⊢; omega)]
+          exact hrelL.trampWf.trampGlobs g hg1 hg2
+        tablesEq := hrelL.trampWf.tablesEq
+      }
     }
     obtain ⟨stF, hevF, hrelF, hBufF, hbpF⟩ := caCheckB2_finish hm hcfg oracle wf B bufMem r j
       baseOff targetPhase targetBuf targetJ false mL stLP l6' l7' l8' hrelLP hBufL
@@ -1477,7 +1517,7 @@ theorem evalCall_caCheckB2 {tab : L.Tab} {fnTree : L.NTree} {p : L.Prog} {cfg : 
   intro Lyt kS LC targetPhase targetBuf targetJ
   let mod := compileCheckerModule tab fnTree p cfg
   change WorkerInv2 tab Lyt cfg B r phase st at hinv
-  have hpm : ProgModWf tab Lyt fnTree p mod := compileCheckerModule_progModWf (cfg := cfg) hp
+  have hpm : ProgModWf tab Lyt fnTree p mod := compileCheckerModule_progModWf (cfg := cfg) hp hcfg
   have hm := hpm.toModuleWfFor
   obtain ⟨checkIdx, checkFd, hfind, hget, hlook, hnp⟩ := hcfg.checkIdx
   obtain ⟨bufMem, hBufGet, hBufRel⟩ := hinv.bufRel
@@ -1876,16 +1916,16 @@ theorem evalCall_caCheckB2 {tab : L.Tab} {fnTree : L.NTree} {p : L.Prog} {cfg : 
             by_cases hp0 : phase = 0
             · have hs := hinv.state
               simp only [hp0, ↓reduceIte] at hs
-              obtain ⟨hmsz, hgsz, harrMems, hromRel, hg0, hg1, hgI64, hrEq⟩ := hs
+              obtain ⟨hmsz, hgsz, harrMems, hromRel, hg0, hg1, hgI64, hTramp, hrEq⟩ := hs
               have hnb := hm.nbEq; have hnw := hm.nwEq; have hng := hm.ngEq; have hnresEq := hm.nresEq
               have hbp0 : st.globals[Lyt.gBufPhase]? = some (.i64 0) :=
                 hgI64 Lyt.gBufPhase (by simp [WasmLayout.gBufPhase, WasmLayout.gSolLen])
                   (by simp [WasmLayout.gBufPhase, WasmLayout.totalGlobals])
-              obtain ⟨stZ, hevZ, hmZ, hgszZ, hzeroZ, hothZ⟩ :=
+              obtain ⟨stZ, hevZ, hmZ, htbZ, hgszZ, hzeroZ, hothZ⟩ :=
                 evalInstrs_zeroByteLens hm oracle wf 1 [0, 1] locs1 (tab.nb + tab.nw) (by omega) st hgsz
                   (fun q hq => ⟨0, hgI64 (Lyt.gLen q) (by simp [WasmLayout.gLen]; omega)
-                    (by simp [WasmLayout.gLen, WasmLayout.totalGlobals, WasmLayout.gBufPhase, WasmLayout.gSolLen]; omega)⟩)
-              obtain ⟨stO, hevO, hmO, hgszO, hownO, hothO⟩ :=
+                    (by simp [WasmLayout.gLen, WasmLayout.totalGlobals, WasmLayout.gSolLen]; omega)⟩)
+              obtain ⟨stO, hevO, hmO, htbO, hgszO, hownO, hothO⟩ :=
                 evalInstrs_setOwnedLens' hm oracle wf 1 [0, 1] locs1 cfg.ownedIds hcfg.ownedDom stZ (by rw [hgszZ, hgsz])
                   (fun a ha => by
                     have ⟨_, hlt⟩ := tab.pos64_lt (hcfg.ownedDom a ha)
@@ -1898,12 +1938,12 @@ theorem evalCall_caCheckB2 {tab : L.Tab} {fnTree : L.NTree} {p : L.Prog} {cfg : 
                 globsSize := by rw [hgszO, hgszZ, hgsz]
                 statusVal := by rw [hglO_nonLen _ (fun q _ => by simp [WasmLayout.gStatus, WasmLayout.gLen]; omega)]; exact hg0
                 frozenROVal := by rw [hglO_nonLen _ (fun q _ => by simp [WasmLayout.gFrozenRO, WasmLayout.gLen]; omega)]; exact hg1
-                errcodeTy := ⟨0, by rw [hglO_nonLen _ (fun q _ => by simp [WasmLayout.gErrcode, WasmLayout.gLen]; omega)]; exact hgI64 Lyt.gErrcode (by simp [WasmLayout.gErrcode]) (by simp [WasmLayout.gErrcode, WasmLayout.totalGlobals, WasmLayout.gBufPhase, WasmLayout.gSolLen])⟩
-                fuelTy := ⟨0, by rw [hglO_nonLen _ (fun q _ => by simp [WasmLayout.gFuel, WasmLayout.gLen]; omega)]; exact hgI64 Lyt.gFuel (by simp [WasmLayout.gFuel]) (by simp [WasmLayout.gFuel, WasmLayout.totalGlobals, WasmLayout.gBufPhase, WasmLayout.gSolLen]; omega)⟩
-                resTy := fun k hk => ⟨0, by rw [hglO_nonLen _ (fun q _ => by simp [WasmLayout.gRes, WasmLayout.gLen]; omega)]; exact hgI64 (Lyt.gRes k) (by simp [WasmLayout.gRes]; omega) (by simp [WasmLayout.gRes, WasmLayout.totalGlobals, WasmLayout.gBufPhase, WasmLayout.gSolLen]; omega)⟩
+                errcodeTy := ⟨0, by rw [hglO_nonLen _ (fun q _ => by simp [WasmLayout.gErrcode, WasmLayout.gLen]; omega)]; exact hgI64 Lyt.gErrcode (by simp [WasmLayout.gErrcode]) (by simp [WasmLayout.gErrcode, WasmLayout.totalGlobals, WasmLayout.gSolLen])⟩
+                fuelTy := ⟨0, by rw [hglO_nonLen _ (fun q _ => by simp [WasmLayout.gFuel, WasmLayout.gLen]; omega)]; exact hgI64 Lyt.gFuel (by simp [WasmLayout.gFuel]) (by simp [WasmLayout.gFuel, WasmLayout.totalGlobals, WasmLayout.gSolLen])⟩
+                resTy := fun k hk => ⟨0, by rw [hglO_nonLen _ (fun q _ => by simp [WasmLayout.gRes, WasmLayout.gLen]; omega)]; exact hgI64 (Lyt.gRes k) (by simp [WasmLayout.gRes]; omega) (by simp [WasmLayout.gRes, WasmLayout.totalGlobals, WasmLayout.gSolLen]; omega)⟩
                 globsRel := fun g hg => by
                   rw [hglO_nonLen _ (fun q _ => by simp [WasmLayout.gVar, WasmLayout.gLen]; omega)]
-                  exact hgI64 (Lyt.gVar g.id) (by simp [WasmLayout.gVar]; omega) (by simp [WasmLayout.gVar, WasmLayout.totalGlobals, WasmLayout.gBufPhase, WasmLayout.gSolLen]; omega)
+                  exact hgI64 (Lyt.gVar g.id) (by simp [WasmLayout.gVar]; omega) (by simp [WasmLayout.gVar, WasmLayout.totalGlobals, WasmLayout.gSolLen]; omega)
                 arr8Rel := fun a ha => by
                   have hp8 := tab.pos8_lt ha
                   refine ⟨0, { pages := 0, max := some capPages, is64 := true, data := #[] }, ?_, by rw [hmO, hmZ]; exact harrMems (Lyt.memByte (tab.pos8 a)) (by simp [WasmLayout.memByte]; omega), ?_⟩
@@ -1934,9 +1974,16 @@ theorem evalCall_caCheckB2 {tab : L.Tab} {fnTree : L.NTree} {p : L.Prog} {cfg : 
                         Arr64Rel.initZero 0 (Nat.zero_le _)
                 romRel := by rw [hmO, hmZ]; exact hromRel
                 extraGlobsTy := ⟨
-                  ⟨0, by rw [hglO_nonLen _ (fun q hq => by simp [WasmLayout.gSolLen, WasmLayout.gLen]; omega)]; exact hgI64 Lyt.gSolLen (by simp [WasmLayout.gSolLen]; omega) (by simp [WasmLayout.gSolLen, WasmLayout.totalGlobals, WasmLayout.gBufPhase]; omega)⟩,
-                  ⟨0, by rw [hglO_nonLen _ (fun q hq => by simp [WasmLayout.gBufLen, WasmLayout.gSolLen, WasmLayout.gLen]; omega)]; exact hgI64 Lyt.gBufLen (by simp [WasmLayout.gBufLen, WasmLayout.gSolLen]; omega) (by simp [WasmLayout.gBufLen, WasmLayout.totalGlobals, WasmLayout.gBufPhase, WasmLayout.gSolLen])⟩,
+                  ⟨0, by rw [hglO_nonLen _ (fun q hq => by simp [WasmLayout.gSolLen, WasmLayout.gLen]; omega)]; exact hgI64 Lyt.gSolLen (by simp [WasmLayout.gSolLen]; omega) (by simp [WasmLayout.gSolLen, WasmLayout.totalGlobals])⟩,
+                  ⟨0, by rw [hglO_nonLen _ (fun q hq => by simp [WasmLayout.gBufLen, WasmLayout.gSolLen, WasmLayout.gLen]; omega)]; exact hgI64 Lyt.gBufLen (by simp [WasmLayout.gBufLen, WasmLayout.gSolLen]; omega) (by simp [WasmLayout.gBufLen, WasmLayout.totalGlobals, WasmLayout.gSolLen])⟩,
                   ⟨0, by rw [hglO_nonLen _ (fun q hq => by simp [WasmLayout.gBufPhase, WasmLayout.gSolLen, WasmLayout.gLen]; omega)]; exact hbp0⟩⟩
+                trampWf := {
+                  stackMem := by rw [hmO, hmZ]; exact hTramp.stackMem
+                  trampGlobs := fun g hg1 hg2 => by
+                    rw [hglO_nonLen g (fun q hq => by simp only [WasmLayout.gFP, WasmLayout.gSolLen, WasmLayout.gLen] at hg1 ⊢; omega)]
+                    exact hTramp.trampGlobs g hg1 hg2
+                  tablesEq := by rw [htbO, htbZ]; exact hTramp.tablesEq
+                }
               }
               have hbpO : stO.globals[Lyt.gBufPhase]? = some (.i64 0) := by
                 rw [hglO_nonLen _ (fun q hq => by simp [WasmLayout.gBufPhase, WasmLayout.gSolLen, WasmLayout.gLen]; omega)]; exact hbp0

@@ -25,7 +25,9 @@ def memAddrType (is64 : Bool) : ValType :=
 
 /-- Static validation context for checking a function body. -/
 structure ValidCtx where
+  types : Array FuncType := #[]
   funcTypes : Array FuncType
+  tables : Array Limits := #[]
   mems : Array Limits
   globals : Array Global
   locals : Array ValType
@@ -150,6 +152,19 @@ def validateInstr (ctx : ValidCtx) (instr : Instr) (s : StackState) : Option Sta
       match s.popAll ft.params with
       | some s1 => some (s1.pushAll ft.results)
       | none => none
+  | .call_indirect typeIdx tableIdx =>
+    match ctx.tables[tableIdx]? with
+    | none => none
+    | some lim =>
+      match ctx.types[typeIdx]? with
+      | none => none
+      | some ft =>
+        match s.pop (memAddrType lim.is64) with
+        | none => none
+        | some s0 =>
+          match s0.popAll ft.params with
+          | some s1 => some (s1.pushAll ft.results)
+          | none => none
   | .drop => s.popAny
   | .local_get idx =>
     match ctx.locals[idx]? with
@@ -250,14 +265,22 @@ def validateLimits (lim : Limits) : Bool :=
   | none => true
   | some mx => decide (lim.min ≤ mx) && decide (mx ≤ cap)
 
+/-- Validate `funcref` table limits (`!is64`, `min ≤ max < 2^32`). -/
+def validateTableLimits (lim : Limits) : Bool :=
+  !lim.is64 && decide (lim.min < 2 ^ 32) &&
+  match lim.max with
+  | none => true
+  | some mx => decide (lim.min ≤ mx) && decide (mx < 2 ^ 32)
+
 /-- Validate a global definition (initializer value type matches declared type). -/
 def validateGlobal (g : Global) : Bool :=
   g.init.ty == g.ty
 
 /-- Validate a module export entry against section counts. -/
-def validateExport (nFuncs nMems nGlobs : Nat) (e : Export) : Bool :=
+def validateExport (nFuncs nTables nMems nGlobs : Nat) (e : Export) : Bool :=
   match e.desc with
   | .func i => decide (i < nFuncs)
+  | .table i => decide (i < nTables)
   | .mem i => decide (i < nMems)
   | .glob i => decide (i < nGlobs)
 
@@ -265,6 +288,11 @@ def validateExport (nFuncs nMems nGlobs : Nat) (e : Export) : Bool :=
 def exportNamesUnique : List String → Bool
   | [] => true
   | n :: ns => !ns.contains n && exportNamesUnique ns
+
+/-- Validate an active element segment against declared tables and functions. -/
+def validateElemSeg (nTables nFuncs : Nat) (e : ElemSeg) : Bool :=
+  decide (e.tableIdx < nTables) &&
+  e.funcs.all (fun fnIdx => decide (fnIdx < nFuncs))
 
 /-- Validate an active data segment against the declared memories. -/
 def validateDataSeg (mems : Array Limits) (d : DataSeg) : Bool :=
@@ -282,13 +310,15 @@ def resolveFuncTypes (types : Array FuncType) (funcs : List Func) : Option (Arra
     | none => none
 
 /-- Validate a single function definition under the module's resolved tables. -/
-def validateFunc (types funcTypes : Array FuncType) (mems : Array Limits) (globals : Array Global)
+def validateFunc (types funcTypes : Array FuncType) (tables mems : Array Limits) (globals : Array Global)
     (f : Func) : Bool :=
   match types[f.typeIdx]? with
   | none => false
   | some ft =>
     let ctx : ValidCtx := {
+      types := types
       funcTypes := funcTypes
+      tables := tables
       mems := mems
       globals := globals
       locals := (ft.params ++ f.flatLocals).toArray
@@ -302,20 +332,24 @@ def validateFunc (types funcTypes : Array FuncType) (mems : Array Limits) (globa
 /-- Complete static WebAssembly 3.0 (`memory32` + `memory64` + `multi-memory`) module validator. -/
 def validateModule (mod : Module) : Bool :=
   let types := mod.types.toArray
+  let tables := mod.tables.toArray
   let mems := mod.mems.toArray
   let globals := mod.globals.toArray
   let nFuncs := mod.funcs.length
+  let nTables := mod.tables.length
   let nMems := mod.mems.length
   let nGlobs := mod.globals.length
   match resolveFuncTypes types mod.funcs with
   | none => false
   | some funcTypes =>
+    mod.tables.all validateTableLimits &&
     mod.mems.all validateLimits &&
     mod.globals.all validateGlobal &&
-    mod.exports.all (validateExport nFuncs nMems nGlobs) &&
+    mod.exports.all (validateExport nFuncs nTables nMems nGlobs) &&
     exportNamesUnique (mod.exports.map (·.name)) &&
+    mod.elems.all (validateElemSeg nTables nFuncs) &&
     mod.data.all (validateDataSeg mems) &&
-    mod.funcs.all (validateFunc types funcTypes mems globals)
+    mod.funcs.all (validateFunc types funcTypes tables mems globals)
 
 /-! ## Composition lemmas for `validateInstrs` -/
 

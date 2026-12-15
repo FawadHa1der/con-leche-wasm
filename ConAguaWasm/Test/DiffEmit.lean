@@ -123,6 +123,47 @@ def testProg : L.Prog := [
   ("trap_oob", {
     nparams := 1, nlocals := 1
     body := .ret [.ld64 10 (.var 0)]
+  }),
+  -- 8: self-recursive sum (exercises iterative trampoline + memStack spill/restore of local 0 across call)
+  ("sum_rec", {
+    nparams := 1, nlocals := 3
+    body :=
+      .ite (.cmp .eq (.var 0) (.const 0))
+        (.ret [.const 0])
+        (.seq (.call [1] "sum_rec" [.bin .sub (.var 0) (.const 1)]) <|
+         .ret [.bin .add (.var 0) (.var 1)])
+  }),
+  -- 9 & 10: mutually recursive parity (exercises call_indirect dispatch across alternating CFG functions)
+  ("even_rec", {
+    nparams := 1, nlocals := 2
+    body :=
+      .ite (.cmp .eq (.var 0) (.const 0))
+        (.ret [.const 1])
+        (.seq (.call [1] "odd_rec" [.bin .sub (.var 0) (.const 1)]) <|
+         .ret [.var 1])
+  }),
+  ("odd_rec", {
+    nparams := 1, nlocals := 2
+    body :=
+      .ite (.cmp .eq (.var 0) (.const 0))
+        (.ret [.const 0])
+        (.seq (.call [1] "even_rec" [.bin .sub (.var 0) (.const 1)]) <|
+         .ret [.var 1])
+  }),
+  -- 11: mixed direct leaf call (pair_fn) + self-recursion inside while loop + deep abort unwind
+  ("rec_mix", {
+    nparams := 2, nlocals := 6
+    body :=
+      .ite (.cmp .eq (.var 0) (.const 0))
+        (.ite (.cmp .eq (.var 1) (.const 99))
+          (.abort (.const 0xABCD))
+          (.ret [.var 1, .const 7]))
+        (.seq (.call [2, 3] "pair_fn" [.var 0, .var 1]) <|
+         .seq (.set 4 (.const 0)) <|
+         .seq (.while (.cmp .ult (.var 4) (.const 1))
+           (.seq (.call [5] "rec_mix" [.bin .sub (.var 0) (.const 1), .var 1]) <|
+            .set 4 (.bin .add (.var 4) (.const 1)))) <|
+         .ret [.bin .add (.var 2) (.var 5), .var 3])
   })
 ]
 
@@ -198,7 +239,14 @@ def main (args : List String) : IO Unit := do
     ("loop_call", [10, 20]),
     ("loop_call", [10, 42]),
     ("trap_oob", [UInt64.ofNat testArrCap]),
-    ("trap_oob", [0xFFFFFFFFFFFFFFFF])
+    ("trap_oob", [0xFFFFFFFFFFFFFFFF]),
+    ("sum_rec", [0]),
+    ("sum_rec", [50]),
+    ("even_rec", [40]),
+    ("even_rec", [41]),
+    ("odd_rec", [41]),
+    ("rec_mix", [20, 3]),
+    ("rec_mix", [20, 99])
   ]
   let mut rows : List String := []
   for (fn, a) in cases do

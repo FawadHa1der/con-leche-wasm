@@ -23,18 +23,10 @@ import {
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '..');
 const WORKER_URL = new URL('./worker.mjs', import.meta.url);
-const WORKER_STACK_MB = 256;
-
-function isStackOverflow(err) {
-  return err instanceof RangeError && /call stack/i.test(err.message);
-}
 
 function runWorkerOnce(workerData) {
   return new Promise((resolve) => {
-    const w = new Worker(WORKER_URL, {
-      workerData,
-      resourceLimits: { stackSizeMb: WORKER_STACK_MB },
-    });
+    const w = new Worker(WORKER_URL, { workerData });
     let settled = false;
     w.on('message', (msg) => {
       settled = true;
@@ -117,7 +109,7 @@ function usage(prog) {
   return 3;
 }
 
-async function runPhaseA(mod, inSpec, solSpec, pinsSpec) {
+function runPhaseA(mod, inSpec, solSpec, pinsSpec) {
   try {
     const inst = new WebAssembly.Instance(mod);
     const { ca_start_a, ca_start_ac, mem_in, mem_pb, mem_sol, mem_out, status } = inst.exports;
@@ -149,26 +141,12 @@ async function runPhaseA(mod, inSpec, solSpec, pinsSpec) {
       bufSlices: extracted.slices,
     };
   } catch (err) {
-    if (!isStackOverflow(err)) {
-      return { ok: false, message: err instanceof Error ? err.message : String(err) };
-    }
-    // Deep-stack fallback in a dedicated 256 MiB worker thread
-    const msg = await runWorkerOnce({ mode: 'phaseA', module: mod, inSpec, solSpec, pinsSpec });
-    if (!msg.ok) return msg;
-    return {
-      ok: true,
-      status: msg.status,
-      res: BigInt(msg.res),
-      hasBuf: !!msg.hasBuf,
-      lenWords: msg.lenWords ? BigInt(msg.lenWords) : 0n,
-      bufTotalBytes: msg.bufTotalBytes || 0,
-      bufSlices: msg.bufSlices || null,
-    };
+    return { ok: false, message: err instanceof Error ? err.message : String(err) };
   }
 }
 
 async function runParallel(mod, jobs, inSpec, solSpec, pinsSpec, reasons, quiet) {
-  const phaseA = await runPhaseA(mod, inSpec, solSpec, pinsSpec);
+  const phaseA = runPhaseA(mod, inSpec, solSpec, pinsSpec);
   if (!phaseA.ok) {
     process.stderr.write(`error: wasm phase A failed: ${phaseA.message}\n`);
     return 3;
@@ -189,7 +167,6 @@ async function runParallel(mod, jobs, inSpec, solSpec, pinsSpec, reasons, quiet)
   const results = await Promise.all(
     Array.from({ length: numWorkers }, () =>
       runWorkerOnce({
-        mode: 'phaseB',
         module: mod,
         bufSlices,
         bufTotalBytes,
@@ -224,7 +201,7 @@ async function runParallel(mod, jobs, inSpec, solSpec, pinsSpec, reasons, quiet)
   return printVerdict(0, ACCEPT, reasons, quiet);
 }
 
-async function runSingle(mod, inSpec, solSpec, pinsSpec, reasons, quiet) {
+function runSingle(mod, inSpec, solSpec, pinsSpec, reasons, quiet) {
   try {
     const inst = new WebAssembly.Instance(mod);
     const { ca_start, ca_start_c, mem_in, mem_pb, mem_sol, status } = inst.exports;
@@ -241,17 +218,8 @@ async function runSingle(mod, inSpec, solSpec, pinsSpec, reasons, quiet) {
     const st = status.value >>> 0;
     return printVerdict(st, res, reasons, quiet);
   } catch (err) {
-    if (!isStackOverflow(err)) {
-      process.stderr.write(`error: wasm execution failed: ${err.message}\n`);
-      return 3;
-    }
-    // Deep-stack fallback in a dedicated 256 MiB worker thread
-    const msg = await runWorkerOnce({ mode: 'single', module: mod, inSpec, solSpec, pinsSpec });
-    if (!msg.ok) {
-      process.stderr.write(`error: wasm execution failed: ${msg.message}\n`);
-      return 3;
-    }
-    return printVerdict(msg.status, BigInt(msg.res), reasons, quiet);
+    process.stderr.write(`error: wasm execution failed: ${err instanceof Error ? err.message : String(err)}\n`);
+    return 3;
   }
 }
 
@@ -343,7 +311,7 @@ async function main() {
     process.exit(code);
   }
 
-  const code = await runSingle(mod, inSpec, solSpec, pinsSpec, reasons, quiet);
+  const code = runSingle(mod, inSpec, solSpec, pinsSpec, reasons, quiet);
   process.exit(code);
 }
 

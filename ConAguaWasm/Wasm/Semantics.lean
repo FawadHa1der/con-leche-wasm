@@ -59,10 +59,11 @@ def memAddrNat (is64 : Bool) : Val → Option Nat
   | .i64 a => if is64 then some a.toNat else none
   | .i32 a => if is64 then none else some a.toNat
 
-/-- Runtime store: all linear memories, all global variables, and grow counter. -/
+/-- Runtime store: all linear memories, all global variables, function tables, and grow counter. -/
 structure Store where
   mems : Array MemInst
   globals : Array Val
+  tables : Array (Array (Option Nat)) := #[]
   growCount : Nat := 0
   deriving Inhabited
 
@@ -267,6 +268,37 @@ def stepInstr (mod : Module) (oracle : GrowOracle)
         | none => .trap
       | none => .trap
     | none => .trap
+  | .call_indirect typeIdx tableIdx =>
+    match stk with
+    | .i32 elemIdx :: rest =>
+      match mod.types[typeIdx]? with
+      | some expectedFt =>
+        match st.tables[tableIdx]? with
+        | some tbl =>
+          match tbl[elemIdx.toNat]? with
+          | some (some fnIdx) =>
+            match mod.funcs[fnIdx]? with
+            | some fn =>
+              match mod.types[fn.typeIdx]? with
+              | some actualFt =>
+                if actualFt == expectedFt then
+                  match popN actualFt.params.length rest with
+                  | some (revArgs, rest2) =>
+                    let args := revArgs.reverse
+                    if valsMatchTypes args actualFt.params then
+                      match kCall fnIdx args st with
+                      | .ok resVals st' => .normal (resVals.reverse ++ rest2) locs st'
+                      | .trap => .trap
+                      | .exhausted => .exhausted
+                    else .trap
+                  | none => .trap
+                else .trap
+              | none => .trap
+            | none => .trap
+          | _ => .trap
+        | none => .trap
+      | none => .trap
+    | _ => .trap
   | .drop =>
     match stk with
     | _ :: rest => .normal rest locs st
@@ -687,7 +719,23 @@ def applyDataSeg (st : Store) (seg : DataSeg) : Option Store :=
     else none
   else none
 
-/-- Instantiate a WebAssembly module: allocate memories and globals, apply active data segments. -/
+/-- Copy function indices into a `funcref` table starting at `offset` (bounds checked). -/
+def copyFuncsInto (tbl : Array (Option Nat)) (offset : Nat) (funcs : List Nat) (nFuncs : Nat) :
+    Option (Array (Option Nat)) :=
+  if offset + funcs.length ≤ tbl.size && funcs.all (fun f => decide (f < nFuncs)) then
+    some <| (funcs.zipIdx).foldl (fun acc (fnIdx, i) => acc.set! (offset + i) (some fnIdx)) tbl
+  else none
+
+/-- Apply a single active element segment to the store. -/
+def applyElemSeg (nFuncs : Nat) (st : Store) (seg : ElemSeg) : Option Store :=
+  if h : seg.tableIdx < st.tables.size then
+    let tbl := st.tables[seg.tableIdx]
+    match copyFuncsInto tbl seg.offset.toNat seg.funcs nFuncs with
+    | some tbl' => some { st with tables := st.tables.set seg.tableIdx tbl' }
+    | none => none
+  else none
+
+/-- Instantiate a WebAssembly module: allocate memories, tables, and globals, apply active elem/data segments. -/
 def instantiate (mod : Module) : Option Store := do
   let mut mems : Array MemInst := #[]
   for lim in mod.mems do
@@ -701,11 +749,19 @@ def instantiate (mod : Module) : Option Store := do
       data := Array.replicate (lim.min * pageSize) 0
       is64 := lim.is64
     }
+  let mut tables : Array (Array (Option Nat)) := #[]
+  for lim in mod.tables do
+    if lim.is64 || lim.min ≥ 2 ^ 32 then none
+    if let some mx := lim.max then
+      if lim.min > mx || mx ≥ 2 ^ 32 then none
+    tables := tables.push (Array.replicate lim.min none)
   let mut globals : Array Val := #[]
   for g in mod.globals do
     if g.init.ty != g.ty then none
     globals := globals.push g.init
-  let mut st : Store := { mems, globals, growCount := 0 }
+  let mut st : Store := { mems, globals, tables, growCount := 0 }
+  for seg in mod.elems do
+    st ← applyElemSeg mod.funcs.length st seg
   for seg in mod.data do
     st ← applyDataSeg st seg
   return st
@@ -779,5 +835,713 @@ theorem evalInstrs_append (mod : Module) (oracle : GrowOracle) (fuel : Nat) (fnR
       | .normal stk' locs' st' => evalInstrs mod oracle fuel fnRet lbls ys stk' locs' st'
       | other => other :=
   stepInstrs_append mod oracle (evalLoop mod oracle fuel) (evalCall mod oracle fuel) fnRet lbls xs ys stk locs st
+
+/-! ## Table immutability under execution -/
+
+/-- Predicate asserting that any resulting store inside an `Outcome` has the same `tables` as `st`. -/
+def Outcome.tablesEq (st : Store) : Outcome → Prop
+  | .normal _ _ st' => st'.tables = st.tables
+  | .br _ _ _ st' => st'.tables = st.tables
+  | .ret _ st' => st'.tables = st.tables
+  | .trap => True
+  | .exhausted => True
+
+/-- Predicate asserting that any resulting store inside a `CallResult` has the same `tables` as `st`. -/
+def CallResult.tablesEq (st : Store) : CallResult → Prop
+  | .ok _ st' => st'.tables = st.tables
+  | .trap => True
+  | .exhausted => True
+
+mutual
+
+theorem stepInstr_tables_eq (mod : Module) (oracle : GrowOracle)
+    (kLoop : BlockType → List Instr → Nat → List Nat → Array Val → Store → Outcome)
+    (kCall : Nat → List Val → Store → CallResult)
+    (hkLoop : ∀ bt body fnRet lbls locs st, (kLoop bt body fnRet lbls locs st).tablesEq st)
+    (hkCall : ∀ fnIdx args st, (kCall fnIdx args st).tablesEq st)
+    (fnRet : Nat) (lbls : List Nat) (instr : Instr) (stk : List Val) (locs : Array Val) (st : Store) :
+    (stepInstr mod oracle kLoop kCall fnRet lbls instr stk locs st).tablesEq st := by
+  cases instr with
+  | block bt body =>
+    have h := stepInstrs_tables_eq mod oracle kLoop kCall hkLoop hkCall fnRet (bt.results.length :: lbls) body [] locs st
+    simp only [stepInstr]
+    cases hr : stepInstrs mod oracle kLoop kCall fnRet (bt.results.length :: lbls) body [] locs st with
+    | normal inner locs' st' => rw [hr] at h; simp only []; split; exact h; trivial
+    | br d vals locs' st' =>
+      rw [hr] at h; cases d with
+      | zero => simp only []; split; exact h; trivial
+      | succ _ => exact h
+    | ret vals st' => rw [hr] at h; exact h
+    | trap => trivial
+    | exhausted => trivial
+  | loop bt body =>
+    have h := stepInstrs_tables_eq mod oracle kLoop kCall hkLoop hkCall fnRet (0 :: lbls) body [] locs st
+    simp only [stepInstr]
+    cases hr : stepInstrs mod oracle kLoop kCall fnRet (0 :: lbls) body [] locs st with
+    | normal inner locs' st' => rw [hr] at h; simp only []; split; exact h; trivial
+    | br d vals locs' st' =>
+      rw [hr] at h; cases d with
+      | zero =>
+        simp only []
+        have hl := hkLoop bt body fnRet lbls locs' st'
+        cases hl' : kLoop bt body fnRet lbls locs' st' with
+        | normal _ _ st'' => rw [hl'] at hl; exact hl.trans h
+        | br _ _ _ st'' => rw [hl'] at hl; exact hl.trans h
+        | ret _ st'' => rw [hl'] at hl; exact hl.trans h
+        | trap => trivial
+        | exhausted => trivial
+      | succ _ => exact h
+    | ret vals st' => rw [hr] at h; exact h
+    | trap => trivial
+    | exhausted => trivial
+  | if_ bt thn els =>
+    simp only [stepInstr]
+    cases stk with
+    | nil => trivial
+    | cons v rest =>
+      cases v with
+      | i64 _ => trivial
+      | i32 c =>
+        dsimp only []
+        cases hc : (c != 0) with
+        | true =>
+          simp only [↓reduceIte]
+          have h := stepInstrs_tables_eq mod oracle kLoop kCall hkLoop hkCall fnRet (bt.results.length :: lbls) thn [] locs st
+          cases hr : stepInstrs mod oracle kLoop kCall fnRet (bt.results.length :: lbls) thn [] locs st with
+          | normal inner locs' st' => rw [hr] at h; simp only []; split; exact h; trivial
+          | br d vals locs' st' =>
+            rw [hr] at h; cases d with
+            | zero => simp only []; split; exact h; trivial
+            | succ _ => exact h
+          | ret vals st' => rw [hr] at h; exact h
+          | trap => trivial
+          | exhausted => trivial
+        | false =>
+          simp only [Bool.false_eq_true, ↓reduceIte]
+          have h := stepInstrs_tables_eq mod oracle kLoop kCall hkLoop hkCall fnRet (bt.results.length :: lbls) els [] locs st
+          cases hr : stepInstrs mod oracle kLoop kCall fnRet (bt.results.length :: lbls) els [] locs st with
+          | normal inner locs' st' => rw [hr] at h; simp only []; split; exact h; trivial
+          | br d vals locs' st' =>
+            rw [hr] at h; cases d with
+            | zero => simp only []; split; exact h; trivial
+            | succ _ => exact h
+          | ret vals st' => rw [hr] at h; exact h
+          | trap => trivial
+          | exhausted => trivial
+  | call fnIdx =>
+    simp only [stepInstr]
+    cases mod.funcs[fnIdx]? with
+    | none => trivial
+    | some fn =>
+      dsimp only []
+      cases mod.types[fn.typeIdx]? with
+      | none => trivial
+      | some ft =>
+        dsimp only []
+        cases popN ft.params.length stk with
+        | none => trivial
+        | some pr =>
+          dsimp only []
+          by_cases hm : valsMatchTypes pr.1.reverse ft.params = true
+          · simp only [hm, ↓reduceIte]
+            have hc := hkCall fnIdx pr.1.reverse st
+            cases hcr : kCall fnIdx pr.1.reverse st with
+            | ok _ st' => rw [hcr] at hc; exact hc
+            | trap => trivial
+            | exhausted => trivial
+          · simp [hm, Outcome.tablesEq]
+  | call_indirect typeIdx tableIdx =>
+    simp only [stepInstr]
+    cases stk with
+    | nil => trivial
+    | cons v rest =>
+      cases v with
+      | i64 _ => trivial
+      | i32 elemIdx =>
+        dsimp only []
+        cases mod.types[typeIdx]? with
+        | none => trivial
+        | some expectedFt =>
+          dsimp only []
+          cases st.tables[tableIdx]? with
+          | none => trivial
+          | some tbl =>
+            dsimp only []
+            cases tbl[elemIdx.toNat]? with
+            | none => trivial
+            | some optFn =>
+              cases optFn with
+              | none => trivial
+              | some fnIdx =>
+                dsimp only []
+                cases mod.funcs[fnIdx]? with
+                | none => trivial
+                | some fn =>
+                  dsimp only []
+                  cases mod.types[fn.typeIdx]? with
+                  | none => trivial
+                  | some actualFt =>
+                    dsimp only []
+                    by_cases hft : (actualFt == expectedFt) = true
+                    · simp only [hft, ↓reduceIte]
+                      cases popN actualFt.params.length rest with
+                      | none => trivial
+                      | some pr =>
+                        dsimp only []
+                        by_cases hm : valsMatchTypes pr.1.reverse actualFt.params = true
+                        · simp only [hm, ↓reduceIte]
+                          have hc := hkCall fnIdx pr.1.reverse st
+                          cases hcr : kCall fnIdx pr.1.reverse st with
+                          | ok _ st' => rw [hcr] at hc; exact hc
+                          | trap => trivial
+                          | exhausted => trivial
+                        · simp [hm, Outcome.tablesEq]
+                    · simp [hft, Outcome.tablesEq]
+  | _ =>
+    simp only [stepInstr]
+    repeat (first | split | simp [Outcome.tablesEq] | trivial)
+termination_by sizeOf instr
+
+theorem stepInstrs_tables_eq (mod : Module) (oracle : GrowOracle)
+    (kLoop : BlockType → List Instr → Nat → List Nat → Array Val → Store → Outcome)
+    (kCall : Nat → List Val → Store → CallResult)
+    (hkLoop : ∀ bt body fnRet lbls locs st, (kLoop bt body fnRet lbls locs st).tablesEq st)
+    (hkCall : ∀ fnIdx args st, (kCall fnIdx args st).tablesEq st)
+    (fnRet : Nat) (lbls : List Nat) (instrs : List Instr) (stk : List Val) (locs : Array Val) (st : Store) :
+    (stepInstrs mod oracle kLoop kCall fnRet lbls instrs stk locs st).tablesEq st := by
+  cases instrs with
+  | nil => exact rfl
+  | cons i is =>
+    simp only [stepInstrs]
+    have h1 := stepInstr_tables_eq mod oracle kLoop kCall hkLoop hkCall fnRet lbls i stk locs st
+    cases hr : stepInstr mod oracle kLoop kCall fnRet lbls i stk locs st with
+    | normal stk' locs' st' =>
+      rw [hr] at h1; dsimp only []
+      have h2 := stepInstrs_tables_eq mod oracle kLoop kCall hkLoop hkCall fnRet lbls is stk' locs' st'
+      cases hr2 : stepInstrs mod oracle kLoop kCall fnRet lbls is stk' locs' st' with
+      | normal _ _ st'' => rw [hr2] at h2; exact h2.trans h1
+      | br _ _ _ st'' => rw [hr2] at h2; exact h2.trans h1
+      | ret _ st'' => rw [hr2] at h2; exact h2.trans h1
+      | trap => trivial
+      | exhausted => trivial
+    | br _ _ _ _ => rw [hr] at h1; exact h1
+    | ret _ _ => rw [hr] at h1; exact h1
+    | trap => trivial
+    | exhausted => trivial
+termination_by sizeOf instrs
+
+end
+
+theorem evalLoop_evalCall_tables_eq (mod : Module) (oracle : GrowOracle) :
+    ∀ fuel,
+      (∀ bt body fnRet lbls locs st, (evalLoop mod oracle fuel bt body fnRet lbls locs st).tablesEq st) ∧
+      (∀ fnIdx args st, (evalCall mod oracle fuel fnIdx args st).tablesEq st)
+  | 0 => ⟨fun _ _ _ _ _ _ => trivial, fun _ _ _ => trivial⟩
+  | fuel + 1 =>
+    let ⟨ihL, ihC⟩ := evalLoop_evalCall_tables_eq mod oracle fuel
+    ⟨fun bt body fnRet lbls locs st =>
+      stepInstr_tables_eq mod oracle (evalLoop mod oracle fuel) (evalCall mod oracle fuel)
+        ihL ihC fnRet lbls (.loop bt body) [] locs st,
+     fun fnIdx args st => by
+      simp only [evalCall]
+      cases mod.funcs[fnIdx]? with
+      | none => trivial
+      | some fn =>
+        dsimp only []
+        cases mod.types[fn.typeIdx]? with
+        | none => trivial
+        | some ft =>
+          dsimp only []
+          by_cases hm : valsMatchTypes args ft.params = true
+          · simp only [hm, ↓reduceIte]
+            have h := stepInstrs_tables_eq mod oracle (evalLoop mod oracle fuel) (evalCall mod oracle fuel)
+              ihL ihC ft.results.length [ft.results.length] fn.body []
+              (args ++ fn.flatLocals.map ValType.defaultVal).toArray st
+            cases hr : stepInstrs mod oracle (evalLoop mod oracle fuel) (evalCall mod oracle fuel)
+                ft.results.length [ft.results.length] fn.body []
+                (args ++ fn.flatLocals.map ValType.defaultVal).toArray st with
+            | normal vals _ st' => rw [hr] at h; simp only []; split; exact h; trivial
+            | br d vals _ st' =>
+              rw [hr] at h; cases d with
+              | zero => simp only []; split; exact h; trivial
+              | succ _ => trivial
+            | ret vals st' => rw [hr] at h; simp only []; split; exact h; trivial
+            | trap => trivial
+            | exhausted => trivial
+          · simp [hm, CallResult.tablesEq]⟩
+
+theorem evalInstrs_tables_eq (mod : Module) (oracle : GrowOracle) (fuel fnRet : Nat)
+    (lbls : List Nat) (instrs : List Instr) (stk : List Val) (locs : Array Val) (st : Store) :
+    (evalInstrs mod oracle fuel fnRet lbls instrs stk locs st).tablesEq st :=
+  let ⟨hL, hC⟩ := evalLoop_evalCall_tables_eq mod oracle fuel
+  stepInstrs_tables_eq mod oracle (evalLoop mod oracle fuel) (evalCall mod oracle fuel) hL hC fnRet lbls instrs stk locs st
+
+theorem evalCall_tables_eq (mod : Module) (oracle : GrowOracle) (fuel fnIdx : Nat)
+    (args : List Val) (st : Store) :
+    (evalCall mod oracle fuel fnIdx args st).tablesEq st :=
+  (evalLoop_evalCall_tables_eq mod oracle fuel).2 fnIdx args st
+
+/-! ## Syntactic frame preservation: local index upper bound & untouched memory/globals -/
+
+/-- True iff `instr` never writes to any local at index `≥ n`. -/
+def Instr.localsBelow (n : Nat) : Instr → Bool
+  | .block _ body => body.all (Instr.localsBelow n)
+  | .loop _ body => body.all (Instr.localsBelow n)
+  | .if_ _ t e => t.all (Instr.localsBelow n) && e.all (Instr.localsBelow n)
+  | .local_set x => decide (x < n)
+  | .local_tee x => decide (x < n)
+  | _ => true
+termination_by i => sizeOf i
+decreasing_by
+  all_goals
+    rename_i x hx
+    have := List.sizeOf_lt_of_mem hx
+    simp_wf
+    omega
+
+/-- Outcome preserves all locals at index `≥ n` (and total local array size). -/
+def Outcome.locsAboveEq (n : Nat) (locs : Array Val) : Outcome → Prop
+  | .normal _ locs' _ => locs'.size = locs.size ∧ ∀ k, n ≤ k → locs'[k]? = locs[k]?
+  | .br _ _ locs' _ => locs'.size = locs.size ∧ ∀ k, n ≤ k → locs'[k]? = locs[k]?
+  | .ret _ _ => True
+  | .trap => True
+  | .exhausted => True
+
+private theorem locsAboveEq_trans {n : Nat} {a b c : Array Val}
+    (h1 : b.size = a.size ∧ ∀ k, n ≤ k → b[k]? = a[k]?)
+    (h2 : c.size = b.size ∧ ∀ k, n ≤ k → c[k]? = b[k]?) :
+    c.size = a.size ∧ ∀ k, n ≤ k → c[k]? = a[k]? :=
+  ⟨h2.1.trans h1.1, fun k hk => (h2.2 k hk).trans (h1.2 k hk)⟩
+
+mutual
+
+theorem stepInstr_localsBelow (mod : Module) (oracle : GrowOracle) (n : Nat)
+    (kLoop : BlockType → List Instr → Nat → List Nat → Array Val → Store → Outcome)
+    (kCall : Nat → List Val → Store → CallResult)
+    (hkLoop : ∀ bt body fnRet lbls locs st,
+      body.all (Instr.localsBelow n) = true → (kLoop bt body fnRet lbls locs st).locsAboveEq n locs)
+    (fnRet : Nat) (lbls : List Nat) (instr : Instr) (stk : List Val) (locs : Array Val) (st : Store)
+    (hloc : instr.localsBelow n = true) :
+    (stepInstr mod oracle kLoop kCall fnRet lbls instr stk locs st).locsAboveEq n locs := by
+  cases instr with
+  | block bt body =>
+    simp only [Instr.localsBelow] at hloc
+    have h := stepInstrs_localsBelow mod oracle n kLoop kCall hkLoop fnRet (bt.results.length :: lbls) body [] locs st hloc
+    simp only [stepInstr]
+    cases hr : stepInstrs mod oracle kLoop kCall fnRet (bt.results.length :: lbls) body [] locs st with
+    | normal inner locs' st' => rw [hr] at h; simp only []; split; exact h; trivial
+    | br d vals locs' st' =>
+      rw [hr] at h; cases d with
+      | zero => simp only []; split; exact h; trivial
+      | succ _ => exact h
+    | ret _ _ => trivial
+    | trap => trivial
+    | exhausted => trivial
+  | loop bt body =>
+    simp only [Instr.localsBelow] at hloc
+    have h := stepInstrs_localsBelow mod oracle n kLoop kCall hkLoop fnRet (0 :: lbls) body [] locs st hloc
+    simp only [stepInstr]
+    cases hr : stepInstrs mod oracle kLoop kCall fnRet (0 :: lbls) body [] locs st with
+    | normal inner locs' st' => rw [hr] at h; simp only []; split; exact h; trivial
+    | br d vals locs' st' =>
+      rw [hr] at h; cases d with
+      | zero =>
+        simp only []
+        have hl := hkLoop bt body fnRet lbls locs' st' hloc
+        cases hl' : kLoop bt body fnRet lbls locs' st' with
+        | normal _ locs'' _ => rw [hl'] at hl; exact locsAboveEq_trans h hl
+        | br _ _ locs'' _ => rw [hl'] at hl; exact locsAboveEq_trans h hl
+        | ret _ _ => trivial
+        | trap => trivial
+        | exhausted => trivial
+      | succ _ => exact h
+    | ret _ _ => trivial
+    | trap => trivial
+    | exhausted => trivial
+  | if_ bt thn els =>
+    simp only [Instr.localsBelow, Bool.and_eq_true] at hloc
+    simp only [stepInstr]
+    cases stk with
+    | nil => trivial
+    | cons v rest =>
+      cases v with
+      | i64 _ => trivial
+      | i32 c =>
+        dsimp only []
+        cases hc : (c != 0) with
+        | true =>
+          simp only [↓reduceIte]
+          have h := stepInstrs_localsBelow mod oracle n kLoop kCall hkLoop fnRet (bt.results.length :: lbls) thn [] locs st hloc.1
+          cases hr : stepInstrs mod oracle kLoop kCall fnRet (bt.results.length :: lbls) thn [] locs st with
+          | normal inner locs' st' => rw [hr] at h; simp only []; split; exact h; trivial
+          | br d vals locs' st' =>
+            rw [hr] at h; cases d with
+            | zero => simp only []; split; exact h; trivial
+            | succ _ => exact h
+          | ret _ _ => trivial
+          | trap => trivial
+          | exhausted => trivial
+        | false =>
+          simp only [Bool.false_eq_true, ↓reduceIte]
+          have h := stepInstrs_localsBelow mod oracle n kLoop kCall hkLoop fnRet (bt.results.length :: lbls) els [] locs st hloc.2
+          cases hr : stepInstrs mod oracle kLoop kCall fnRet (bt.results.length :: lbls) els [] locs st with
+          | normal inner locs' st' => rw [hr] at h; simp only []; split; exact h; trivial
+          | br d vals locs' st' =>
+            rw [hr] at h; cases d with
+            | zero => simp only []; split; exact h; trivial
+            | succ _ => exact h
+          | ret _ _ => trivial
+          | trap => trivial
+          | exhausted => trivial
+  | local_set x =>
+    simp only [Instr.localsBelow, decide_eq_true_eq] at hloc
+    simp only [stepInstr]
+    cases stk with
+    | nil => trivial
+    | cons v rest =>
+      dsimp only []
+      by_cases hx : x < locs.size
+      · simp only [hx, ↓reduceDIte]
+        split
+        · exact ⟨by simp, fun k hk => Array.getElem?_set_ne hx (by omega)⟩
+        · trivial
+      · simp [hx, Outcome.locsAboveEq]
+  | local_tee x =>
+    simp only [Instr.localsBelow, decide_eq_true_eq] at hloc
+    simp only [stepInstr]
+    cases stk with
+    | nil => trivial
+    | cons v rest =>
+      dsimp only []
+      by_cases hx : x < locs.size
+      · simp only [hx, ↓reduceDIte]
+        split
+        · exact ⟨by simp, fun k hk => Array.getElem?_set_ne hx (by omega)⟩
+        · trivial
+      · simp [hx, Outcome.locsAboveEq]
+  | _ =>
+    simp only [stepInstr]
+    repeat (first | split | exact ⟨rfl, fun _ _ => rfl⟩ | trivial)
+termination_by sizeOf instr
+
+theorem stepInstrs_localsBelow (mod : Module) (oracle : GrowOracle) (n : Nat)
+    (kLoop : BlockType → List Instr → Nat → List Nat → Array Val → Store → Outcome)
+    (kCall : Nat → List Val → Store → CallResult)
+    (hkLoop : ∀ bt body fnRet lbls locs st,
+      body.all (Instr.localsBelow n) = true → (kLoop bt body fnRet lbls locs st).locsAboveEq n locs)
+    (fnRet : Nat) (lbls : List Nat) (instrs : List Instr) (stk : List Val) (locs : Array Val) (st : Store)
+    (hloc : instrs.all (Instr.localsBelow n) = true) :
+    (stepInstrs mod oracle kLoop kCall fnRet lbls instrs stk locs st).locsAboveEq n locs := by
+  cases instrs with
+  | nil => exact ⟨rfl, fun _ _ => rfl⟩
+  | cons i is =>
+    simp only [List.all_cons, Bool.and_eq_true] at hloc
+    simp only [stepInstrs]
+    have h1 := stepInstr_localsBelow mod oracle n kLoop kCall hkLoop fnRet lbls i stk locs st hloc.1
+    cases hr : stepInstr mod oracle kLoop kCall fnRet lbls i stk locs st with
+    | normal stk' locs' st' =>
+      rw [hr] at h1; dsimp only []
+      have h2 := stepInstrs_localsBelow mod oracle n kLoop kCall hkLoop fnRet lbls is stk' locs' st' hloc.2
+      cases hr2 : stepInstrs mod oracle kLoop kCall fnRet lbls is stk' locs' st' with
+      | normal _ locs'' _ => rw [hr2] at h2; exact locsAboveEq_trans h1 h2
+      | br _ _ locs'' _ => rw [hr2] at h2; exact locsAboveEq_trans h1 h2
+      | ret _ _ => trivial
+      | trap => trivial
+      | exhausted => trivial
+    | br _ _ _ _ => rw [hr] at h1; exact h1
+    | ret _ _ => trivial
+    | trap => trivial
+    | exhausted => trivial
+termination_by sizeOf instrs
+
+end
+
+theorem evalLoop_localsBelow (mod : Module) (oracle : GrowOracle) (n : Nat) :
+    ∀ fuel bt body fnRet lbls locs st,
+      body.all (Instr.localsBelow n) = true →
+      (evalLoop mod oracle fuel bt body fnRet lbls locs st).locsAboveEq n locs
+  | 0, _, _, _, _, _, _, _ => trivial
+  | fuel + 1, bt, body, fnRet, lbls, locs, st, hbody =>
+    stepInstr_localsBelow mod oracle n (evalLoop mod oracle fuel) (evalCall mod oracle fuel)
+      (evalLoop_localsBelow mod oracle n fuel) fnRet lbls (.loop bt body) [] locs st
+      (by simp [Instr.localsBelow, hbody])
+
+theorem evalInstrs_localsBelow (mod : Module) (oracle : GrowOracle) (n fuel fnRet : Nat)
+    (lbls : List Nat) (instrs : List Instr) (stk : List Val) (locs : Array Val) (st : Store)
+    (hloc : instrs.all (Instr.localsBelow n) = true) :
+    (evalInstrs mod oracle fuel fnRet lbls instrs stk locs st).locsAboveEq n locs :=
+  stepInstrs_localsBelow mod oracle n (evalLoop mod oracle fuel) (evalCall mod oracle fuel)
+    (evalLoop_localsBelow mod oracle n fuel) fnRet lbls instrs stk locs st hloc
+
+/-- True iff `instr` never mutates memory `mIdx` or any global at index `≥ gMin`,
+    and only invokes functions accepted by `fnSafe` (no `call_indirect`). -/
+def Instr.preservesMemGlob (mIdx gMin : Nat) (fnSafe : Nat → Bool) : Instr → Bool
+  | .block _ body => body.all (Instr.preservesMemGlob mIdx gMin fnSafe)
+  | .loop _ body => body.all (Instr.preservesMemGlob mIdx gMin fnSafe)
+  | .if_ _ t e => t.all (Instr.preservesMemGlob mIdx gMin fnSafe) && e.all (Instr.preservesMemGlob mIdx gMin fnSafe)
+  | .call fnIdx => fnSafe fnIdx
+  | .call_indirect _ _ => false
+  | .global_set g => decide (g < gMin)
+  | .i64_store m => decide (m.memIdx ≠ mIdx)
+  | .i32_store8 m => decide (m.memIdx ≠ mIdx)
+  | .i64_store8 m => decide (m.memIdx ≠ mIdx)
+  | .i64_store32 m => decide (m.memIdx ≠ mIdx)
+  | .memory_grow m => decide (m ≠ mIdx)
+  | _ => true
+termination_by i => sizeOf i
+decreasing_by
+  all_goals
+    rename_i x hx
+    have := List.sizeOf_lt_of_mem hx
+    simp_wf
+    omega
+
+def Store.memGlobEq (mIdx gMin : Nat) (st st' : Store) : Prop :=
+  st'.mems[mIdx]? = st.mems[mIdx]? ∧
+  (∀ g, gMin ≤ g → st'.globals[g]? = st.globals[g]?) ∧
+  st'.tables = st.tables
+
+private theorem Store.memGlobEq_trans {mIdx gMin : Nat} {a b c : Store}
+    (h1 : a.memGlobEq mIdx gMin b) (h2 : b.memGlobEq mIdx gMin c) : a.memGlobEq mIdx gMin c :=
+  ⟨h2.1.trans h1.1, fun g hg => (h2.2.1 g hg).trans (h1.2.1 g hg), h2.2.2.trans h1.2.2⟩
+
+def Outcome.memGlobEq (mIdx gMin : Nat) (st : Store) : Outcome → Prop
+  | .normal _ _ st' => st.memGlobEq mIdx gMin st'
+  | .br _ _ _ st' => st.memGlobEq mIdx gMin st'
+  | .ret _ st' => st.memGlobEq mIdx gMin st'
+  | .trap => True
+  | .exhausted => True
+
+def CallResult.memGlobEq (mIdx gMin : Nat) (st : Store) : CallResult → Prop
+  | .ok _ st' => st.memGlobEq mIdx gMin st'
+  | .trap => True
+  | .exhausted => True
+
+mutual
+
+theorem stepInstr_preservesMemGlob (mod : Module) (oracle : GrowOracle) (mIdx gMin : Nat) (fnSafe : Nat → Bool)
+    (kLoop : BlockType → List Instr → Nat → List Nat → Array Val → Store → Outcome)
+    (kCall : Nat → List Val → Store → CallResult)
+    (hkLoop : ∀ bt body fnRet lbls locs st,
+      body.all (Instr.preservesMemGlob mIdx gMin fnSafe) = true → (kLoop bt body fnRet lbls locs st).memGlobEq mIdx gMin st)
+    (hkCall : ∀ fnIdx args st, fnSafe fnIdx = true → (kCall fnIdx args st).memGlobEq mIdx gMin st)
+    (fnRet : Nat) (lbls : List Nat) (instr : Instr) (stk : List Val) (locs : Array Val) (st : Store)
+    (hok : instr.preservesMemGlob mIdx gMin fnSafe = true) :
+    (stepInstr mod oracle kLoop kCall fnRet lbls instr stk locs st).memGlobEq mIdx gMin st := by
+  cases instr with
+  | block bt body =>
+    simp only [Instr.preservesMemGlob] at hok
+    have h := stepInstrs_preservesMemGlob mod oracle mIdx gMin fnSafe kLoop kCall hkLoop hkCall
+      fnRet (bt.results.length :: lbls) body [] locs st hok
+    simp only [stepInstr]
+    cases hr : stepInstrs mod oracle kLoop kCall fnRet (bt.results.length :: lbls) body [] locs st with
+    | normal inner locs' st' => rw [hr] at h; simp only []; split; exact h; trivial
+    | br d vals locs' st' =>
+      rw [hr] at h; cases d with
+      | zero => simp only []; split; exact h; trivial
+      | succ _ => exact h
+    | ret _ _ => rw [hr] at h; exact h
+    | trap => trivial
+    | exhausted => trivial
+  | loop bt body =>
+    simp only [Instr.preservesMemGlob] at hok
+    have h := stepInstrs_preservesMemGlob mod oracle mIdx gMin fnSafe kLoop kCall hkLoop hkCall
+      fnRet (0 :: lbls) body [] locs st hok
+    simp only [stepInstr]
+    cases hr : stepInstrs mod oracle kLoop kCall fnRet (0 :: lbls) body [] locs st with
+    | normal inner locs' st' => rw [hr] at h; simp only []; split; exact h; trivial
+    | br d vals locs' st' =>
+      rw [hr] at h; cases d with
+      | zero =>
+        simp only []
+        have hl := hkLoop bt body fnRet lbls locs' st' hok
+        cases hl' : kLoop bt body fnRet lbls locs' st' with
+        | normal _ _ st'' => rw [hl'] at hl; exact Store.memGlobEq_trans h hl
+        | br _ _ _ st'' => rw [hl'] at hl; exact Store.memGlobEq_trans h hl
+        | ret _ st'' => rw [hl'] at hl; exact Store.memGlobEq_trans h hl
+        | trap => trivial
+        | exhausted => trivial
+      | succ _ => exact h
+    | ret _ _ => rw [hr] at h; exact h
+    | trap => trivial
+    | exhausted => trivial
+  | if_ bt thn els =>
+    simp only [Instr.preservesMemGlob, Bool.and_eq_true] at hok
+    simp only [stepInstr]
+    cases stk with
+    | nil => trivial
+    | cons v rest =>
+      cases v with
+      | i64 _ => trivial
+      | i32 c =>
+        dsimp only []
+        cases hc : (c != 0) with
+        | true =>
+          simp only [↓reduceIte]
+          have h := stepInstrs_preservesMemGlob mod oracle mIdx gMin fnSafe kLoop kCall hkLoop hkCall
+            fnRet (bt.results.length :: lbls) thn [] locs st hok.1
+          cases hr : stepInstrs mod oracle kLoop kCall fnRet (bt.results.length :: lbls) thn [] locs st with
+          | normal inner locs' st' => rw [hr] at h; simp only []; split; exact h; trivial
+          | br d vals locs' st' =>
+            rw [hr] at h; cases d with
+            | zero => simp only []; split; exact h; trivial
+            | succ _ => exact h
+          | ret _ _ => rw [hr] at h; exact h
+          | trap => trivial
+          | exhausted => trivial
+        | false =>
+          simp only [Bool.false_eq_true, ↓reduceIte]
+          have h := stepInstrs_preservesMemGlob mod oracle mIdx gMin fnSafe kLoop kCall hkLoop hkCall
+            fnRet (bt.results.length :: lbls) els [] locs st hok.2
+          cases hr : stepInstrs mod oracle kLoop kCall fnRet (bt.results.length :: lbls) els [] locs st with
+          | normal inner locs' st' => rw [hr] at h; simp only []; split; exact h; trivial
+          | br d vals locs' st' =>
+            rw [hr] at h; cases d with
+            | zero => simp only []; split; exact h; trivial
+            | succ _ => exact h
+          | ret _ _ => rw [hr] at h; exact h
+          | trap => trivial
+          | exhausted => trivial
+  | call fnIdx =>
+    simp only [Instr.preservesMemGlob] at hok
+    simp only [stepInstr]
+    cases mod.funcs[fnIdx]? with
+    | none => trivial
+    | some fn =>
+      dsimp only []
+      cases mod.types[fn.typeIdx]? with
+      | none => trivial
+      | some ft =>
+        dsimp only []
+        cases popN ft.params.length stk with
+        | none => trivial
+        | some pr =>
+          dsimp only []
+          by_cases hm : valsMatchTypes pr.1.reverse ft.params = true
+          · simp only [hm, ↓reduceIte]
+            have hc := hkCall fnIdx pr.1.reverse st hok
+            cases hcr : kCall fnIdx pr.1.reverse st with
+            | ok _ st' => rw [hcr] at hc; exact hc
+            | trap => trivial
+            | exhausted => trivial
+          · simp [hm, Outcome.memGlobEq]
+  | call_indirect _ _ => simp [Instr.preservesMemGlob] at hok
+  | global_set g =>
+    simp only [Instr.preservesMemGlob, decide_eq_true_eq] at hok
+    simp only [stepInstr]
+    repeat (first | split | exact ⟨rfl, fun g' hg' => Array.getElem?_set_ne ‹_› (by omega), rfl⟩ | trivial)
+  | i64_store m =>
+    simp only [Instr.preservesMemGlob, decide_eq_true_eq] at hok
+    simp only [stepInstr]
+    repeat (first | split | exact ⟨Array.getElem?_set_ne ‹_› hok, fun _ _ => rfl, rfl⟩ | trivial)
+  | i32_store8 m =>
+    simp only [Instr.preservesMemGlob, decide_eq_true_eq] at hok
+    simp only [stepInstr]
+    repeat (first | split | exact ⟨Array.getElem?_set_ne ‹_› hok, fun _ _ => rfl, rfl⟩ | trivial)
+  | i64_store8 m =>
+    simp only [Instr.preservesMemGlob, decide_eq_true_eq] at hok
+    simp only [stepInstr]
+    repeat (first | split | exact ⟨Array.getElem?_set_ne ‹_› hok, fun _ _ => rfl, rfl⟩ | trivial)
+  | i64_store32 m =>
+    simp only [Instr.preservesMemGlob, decide_eq_true_eq] at hok
+    simp only [stepInstr]
+    repeat (first | split | exact ⟨Array.getElem?_set_ne ‹_› hok, fun _ _ => rfl, rfl⟩ | trivial)
+  | memory_grow m =>
+    simp only [Instr.preservesMemGlob, decide_eq_true_eq] at hok
+    simp only [stepInstr]
+    repeat (first | split | exact ⟨Array.getElem?_set_ne ‹_› hok, fun _ _ => rfl, rfl⟩ | exact ⟨rfl, fun _ _ => rfl, rfl⟩ | trivial)
+  | _ =>
+    simp only [stepInstr]
+    repeat (first | split | exact ⟨rfl, fun _ _ => rfl, rfl⟩ | trivial)
+termination_by sizeOf instr
+
+theorem stepInstrs_preservesMemGlob (mod : Module) (oracle : GrowOracle) (mIdx gMin : Nat) (fnSafe : Nat → Bool)
+    (kLoop : BlockType → List Instr → Nat → List Nat → Array Val → Store → Outcome)
+    (kCall : Nat → List Val → Store → CallResult)
+    (hkLoop : ∀ bt body fnRet lbls locs st,
+      body.all (Instr.preservesMemGlob mIdx gMin fnSafe) = true → (kLoop bt body fnRet lbls locs st).memGlobEq mIdx gMin st)
+    (hkCall : ∀ fnIdx args st, fnSafe fnIdx = true → (kCall fnIdx args st).memGlobEq mIdx gMin st)
+    (fnRet : Nat) (lbls : List Nat) (instrs : List Instr) (stk : List Val) (locs : Array Val) (st : Store)
+    (hok : instrs.all (Instr.preservesMemGlob mIdx gMin fnSafe) = true) :
+    (stepInstrs mod oracle kLoop kCall fnRet lbls instrs stk locs st).memGlobEq mIdx gMin st := by
+  cases instrs with
+  | nil => exact ⟨rfl, fun _ _ => rfl, rfl⟩
+  | cons i is =>
+    simp only [List.all_cons, Bool.and_eq_true] at hok
+    simp only [stepInstrs]
+    have h1 := stepInstr_preservesMemGlob mod oracle mIdx gMin fnSafe kLoop kCall hkLoop hkCall fnRet lbls i stk locs st hok.1
+    cases hr : stepInstr mod oracle kLoop kCall fnRet lbls i stk locs st with
+    | normal stk' locs' st' =>
+      rw [hr] at h1; dsimp only []
+      have h2 := stepInstrs_preservesMemGlob mod oracle mIdx gMin fnSafe kLoop kCall hkLoop hkCall fnRet lbls is stk' locs' st' hok.2
+      cases hr2 : stepInstrs mod oracle kLoop kCall fnRet lbls is stk' locs' st' with
+      | normal _ _ st'' => rw [hr2] at h2; exact Store.memGlobEq_trans h1 h2
+      | br _ _ _ st'' => rw [hr2] at h2; exact Store.memGlobEq_trans h1 h2
+      | ret _ st'' => rw [hr2] at h2; exact Store.memGlobEq_trans h1 h2
+      | trap => trivial
+      | exhausted => trivial
+    | br _ _ _ _ => rw [hr] at h1; exact h1
+    | ret _ _ => rw [hr] at h1; exact h1
+    | trap => trivial
+    | exhausted => trivial
+termination_by sizeOf instrs
+
+end
+
+theorem evalLoop_evalCall_preservesMemGlob (mod : Module) (oracle : GrowOracle) (mIdx gMin : Nat) (fnSafe : Nat → Bool)
+    (hSafeFns : ∀ fnIdx fn, fnSafe fnIdx = true → mod.funcs[fnIdx]? = some fn →
+      fn.body.all (Instr.preservesMemGlob mIdx gMin fnSafe) = true) :
+    ∀ fuel,
+      (∀ bt body fnRet lbls locs st,
+        body.all (Instr.preservesMemGlob mIdx gMin fnSafe) = true →
+        (evalLoop mod oracle fuel bt body fnRet lbls locs st).memGlobEq mIdx gMin st) ∧
+      (∀ fnIdx args st,
+        fnSafe fnIdx = true →
+        (evalCall mod oracle fuel fnIdx args st).memGlobEq mIdx gMin st)
+  | 0 => ⟨fun _ _ _ _ _ _ _ => trivial, fun _ _ _ _ => trivial⟩
+  | fuel + 1 =>
+    let ⟨ihL, ihC⟩ := evalLoop_evalCall_preservesMemGlob mod oracle mIdx gMin fnSafe hSafeFns fuel
+    ⟨fun bt body fnRet lbls locs st hbody =>
+      stepInstr_preservesMemGlob mod oracle mIdx gMin fnSafe (evalLoop mod oracle fuel) (evalCall mod oracle fuel)
+        ihL ihC fnRet lbls (.loop bt body) [] locs st (by simp [Instr.preservesMemGlob, hbody]),
+     fun fnIdx args st hs => by
+      simp only [evalCall]
+      cases hfn : mod.funcs[fnIdx]? with
+      | none => trivial
+      | some fn =>
+        dsimp only []
+        have hbody := hSafeFns fnIdx fn hs hfn
+        cases mod.types[fn.typeIdx]? with
+        | none => trivial
+        | some ft =>
+          dsimp only []
+          by_cases hm : valsMatchTypes args ft.params = true
+          · simp only [hm, ↓reduceIte]
+            have h := stepInstrs_preservesMemGlob mod oracle mIdx gMin fnSafe
+              (evalLoop mod oracle fuel) (evalCall mod oracle fuel)
+              ihL ihC ft.results.length [ft.results.length] fn.body []
+              (args ++ fn.flatLocals.map ValType.defaultVal).toArray st hbody
+            cases hr : stepInstrs mod oracle (evalLoop mod oracle fuel) (evalCall mod oracle fuel)
+                ft.results.length [ft.results.length] fn.body []
+                (args ++ fn.flatLocals.map ValType.defaultVal).toArray st with
+            | normal vals _ st' => rw [hr] at h; simp only []; split; exact h; trivial
+            | br d vals _ st' =>
+              rw [hr] at h; cases d with
+              | zero => simp only []; split; exact h; trivial
+              | succ _ => trivial
+            | ret vals st' => rw [hr] at h; simp only []; split; exact h; trivial
+            | trap => trivial
+            | exhausted => trivial
+          · simp [hm, CallResult.memGlobEq]⟩
+
+theorem evalInstrs_preservesMemGlob (mod : Module) (oracle : GrowOracle) (mIdx gMin : Nat) (fnSafe : Nat → Bool)
+    (hSafeFns : ∀ fnIdx fn, fnSafe fnIdx = true → mod.funcs[fnIdx]? = some fn →
+      fn.body.all (Instr.preservesMemGlob mIdx gMin fnSafe) = true)
+    (fuel fnRet : Nat) (lbls : List Nat) (instrs : List Instr) (stk : List Val) (locs : Array Val) (st : Store)
+    (hok : instrs.all (Instr.preservesMemGlob mIdx gMin fnSafe) = true) :
+    (evalInstrs mod oracle fuel fnRet lbls instrs stk locs st).memGlobEq mIdx gMin st :=
+  let ⟨hL, hC⟩ := evalLoop_evalCall_preservesMemGlob mod oracle mIdx gMin fnSafe hSafeFns fuel
+  stepInstrs_preservesMemGlob mod oracle mIdx gMin fnSafe (evalLoop mod oracle fuel) (evalCall mod oracle fuel)
+    hL hC fnRet lbls instrs stk locs st hok
 
 end ConAguaWasm.Wasm
