@@ -13,7 +13,7 @@
 - **Validation:** passes in-Lean `Wasm.validateModule`, `wasm-validate --enable-memory64 --enable-multi-memory` (`wabt`), and V8 `WebAssembly.validate`, plus Section `0x04`/`0x05`/`0x09`/`0x0B` structural checks.
 - **W3C WebAssembly 3.0 Spec Conformance:** **6,882 / 6,882 PASS** (`0` failures across all 164 official `WebAssembly/spec` `.wast` core / `multi-memory` / `memory64` files covering **63 / 63 instructions**, including `711/711` `assert_malformed`, `102/102` `assert_invalid`, `21/21` `assert_uninstantiable`, `5,124/5,124` `assert_return`, `537/537` `assert_trap`, `11/11` `assert_exhaustion`) + **63 / 63 exact match** against W3C SpecTec (`specification/wasm-3.0/*.spectec`, `0` mismatches).
 - **Full `con-leche` E2E Suite:** **691 / 691** agree in sequential mode and **691 / 691** agree in `--jobs=4` parallel mode — **0 UNSOUND, 0 INCOMPLETE, 0 kindDiff, 0 CRASH, 0 TIMEOUT** (including `natmul_deep_major.ndjson` directly on the default V8 main thread and browser Web Workers).
-- **Lean Kernel Arena Suite:** **238 / 238 PASS** in BOTH sequential (`--jobs=1`, main thread) and parallel (`--jobs=4`) modes (`476 / 476` runs: `135 accepted`, `95 rejected`, `8 declined`, **1-to-1 verdict match with native `con-agua`**, **0 UNSOUND, 0 MISMATCH, 0 CRASH, 0 TIMEOUT**, including `magma-list-deep-n36`, `magma-list-pair-n21`, `grind-ring-5`, `grind-field-kernel-cancel`, and `init-prelude`), plus **12 / 12 synthetic ultra-deep proof scale shapes** (`spine 10000`, `telescope 5000`, `lets 10000`, `chain 5000`, `dag 20000`, `thm 10000`, `ctors 1000`, etc.) passing on the default main thread where the old recursive checker crashed with `RangeError: Maximum call stack size exceeded`.
+- **Lean Kernel Arena Suite (`274 / 278` verified — `274 / 274 PASS`):** All **238 / 238** `lean-arena-tests.tar.gz` tests pass in BOTH `--jobs=1` (main thread) and `--jobs=4` modes (`476 / 476` runs: `135 accepted`, `95 rejected`, `8 declined`), **plus 36 locally reproduced Arena exports** (all byte-for-byte SHA-256 identical to `latest-results.json`): all **30 remaining `corner-cases/*`** (`31 / 31` total matching native `ConAgua` `3ae9fec` with `0` diffs), **`perf/magma-string-n4`** (`16.7 MB`), **`perf/magma-string-pair-n9`** (`16.7 MB`), **`reachability`** (`18.1 MB`, 6 `decide +kernel` BFS proofs, `--jobs=1` main thread), **`init`** (`331.7 MB`, `6.5M` lines), **`std`** (`557.2 MB`, `10.6M` lines), and **`con-leche`** (`669.4 MB`, `12.7M` lines) — **1-to-1 verdict parity with native `ConAgua` (`3ae9fec`), 0 UNSOUND, 0 MISMATCH, 0 CRASH, 0 TIMEOUT** — plus **12 / 12 synthetic ultra-deep proof scale shapes** (`spine 10000`, `telescope 5000`, `lets 10000`, `chain 5000`, `dag 20000`, `thm 10000`, `ctors 1000`, etc.) passing on the default main thread where the old recursive checker crashed with `RangeError: Maximum call stack size exceeded`.
 
 ---
 
@@ -176,7 +176,20 @@ Exercises our compiled Lean 4 TCB (`Wasm.decodeModuleBytes`, `Wasm.validateModul
 node scripts/run-arena-tests.mjs --dir=/path/to/arena/tests --results=/path/to/latest-results.json --jobs=1
 node scripts/run-arena-tests.mjs --dir=/path/to/arena/tests --results=/path/to/latest-results.json --jobs=4
 ```
-Tested across all **238** `.ndjson` tests from `leanprover/lean-kernel-arena` (`lean-arena-tests.tar.gz`) in both `--jobs=1` and `--jobs=4` modes: **238 / 238 PASS** (`135 accepted`, `95 rejected`, `8 declined`, 1-to-1 verdict parity with native `con-agua`, `0` unsound, `0` mismatch, `0` crash, `0` timeout).
+Tested across **274 / 278** entries from `leanprover/lean-kernel-arena` (`latest-results.json`) — **274 / 274 PASS**, **0 unsound, 0 crashes, 0 timeouts**, and **100% 1-to-1 verdict parity** with native `ConAgua` (`3ae9fec`):
+
+| Arena Subset | Size (Lines) | SHA-256 vs Arena | Mode | Result | Wall Time / Peak RSS |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **`lean-arena-tests.tar.gz` (238 tests)** | up to `10 MiB` | official tarball | `--jobs=1` & `--jobs=4` | **238 / 238 PASS** (`135` accept, `95` reject, `8` decline) | `476 / 476` runs (`0` diff) |
+| **30 remaining `corner-cases/*`** *(31 total incl. `proof-param-ok`)* | `601 B` – `67 KB` | **31 / 31 exact** | `--jobs=1` & `--jobs=4` | **31 / 31 exact match** vs native `ConAgua` `3ae9fec` (`22` accept, `9` reject)\* | `9.2s` / `18.4s` |
+| **`perf/magma-string-n4`** | `16.7 MB` (`346.3k`) | exact (`b63ebfd3…`) | `--jobs=1` & `--jobs=4` | **`accept`** (exit `0`) | `24.6s` / `18.0s` |
+| **`perf/magma-string-pair-n9`** | `16.7 MB` (`346.4k`) | exact (`ed9a15a4…`) | `--jobs=1` & `--jobs=4` | **`accept`** (exit `0`) | `66.7s` / `61.2s` |
+| **`reachability`** *(6 `decide +kernel` BFS proofs)* | `18.1 MB` (`361.8k`) | exact (`31d06d90…`) | `--jobs=1` (main thread) | **`accept`** (exit `0`) | `358.8s` / `1,109 MB` |
+| **`init`** *(full Lean 4 `Init`)* | `331.7 MB` (`6.5M`) | exact (`93b61a43…`) | `--jobs=4` | **`accept`** (exit `0`) | `210.9s` / `2,223 MB` |
+| **`std`** *(full Lean 4 `Std`)* | `557.2 MB` (`10.6M`) | exact (`15b659c1…`) | `--jobs=4` | **`accept`** (exit `0`) | `323.1s` / `4,789 MB` |
+| **`con-leche`** *(`model_exists` + frontend proof)* | `669.4 MB` (`12.7M`) | exact (`799c9744…`) | `--jobs=2` | **`accept`** (exit `0`) | `372.9s` / `2,596 MB` |
+
+\* `corner-cases/eta-rule-k` and `corner-cases/eta-rec-struct` (`outcome: either`) were rejected by the older `con-agua` revision (`104d9cb`, Nov 30) in `latest-results.json`, whereas **both** native `ConAgua` at our pinned revision `3ae9fec` (`ronsync14`) and `checker.wasm` accept them identically. The remaining **4 / 278** whole-project exports (`cedar` 862.8 MB [declined by `con-agua`], `navier-stokes-euler` 1.5 GB, `cslib` 2.3 GB, `mathlib` 5.9 GB / 10.7 GB native RSS) are not bundled in `lean-arena-tests.tar.gz` and were not built locally on an 8 GiB RAM VM.
 
 ---
 

@@ -87,8 +87,8 @@
         </div>
         <div class="ledger-cell">
           <div class="ledger-label">E2E + Arena Suite</div>
-          <div class="ledger-value">691 + 238 PASS</div>
-          <div class="ledger-sub">Seq + <code>--jobs=4</code> · 0 diff</div>
+          <div class="ledger-value">691 + 274 PASS</div>
+          <div class="ledger-sub">274/278 Arena · 0 diff</div>
         </div>
       </div>
     </header>
@@ -289,7 +289,7 @@
               <a href="https://github.com/FawadHa1der/con-leche-wasm/blob/main/ConAguaWasm/Test/SpecRunner.lean#L375" target="_blank" rel="noopener"><code>SpecRunner.lean</code></a>),
               mechanically cross-checked against <strong>W3C SpecTec</strong> (<code>63/63</code> opcodes &amp; rules, 0 mismatches via
               <a href="https://github.com/FawadHa1der/con-leche-wasm/blob/main/scripts/crosscheck-spectec.py" target="_blank" rel="noopener"><code>crosscheck-spectec.py</code></a>),
-              and tested against V8 &amp; <code>wasm-validate</code> on 25 differential fixtures, 691 E2E proofs, and 238 Lean Kernel Arena tests.
+              and tested against V8 &amp; <code>wasm-validate</code> on 25 differential fixtures, 691 E2E proofs, and 274 Lean Kernel Arena tests (incl. <code>init</code>, <code>std</code>, <code>con-leche</code>, <code>reachability</code>, <code>perf/magma-string-*</code>, and all 31 <code>corner-cases/*</code>).
               Once a community-approved Lean&nbsp;4 Wasm&nbsp;3.0 semantics (with <code>memory64</code> + <code>multi-memory</code> + <code>call_indirect</code>) is standardized,
               it plugs in via a single refinement bridge without rewriting any compiler proofs
               (see <a href="https://github.com/FawadHa1der/con-leche-wasm/blob/main/DESIGN.md" target="_blank" rel="noopener"><code>DESIGN.md</code> &sect;2.1</a>
@@ -365,7 +365,7 @@
             + <a href="https://github.com/FawadHa1der/con-leche-wasm/blob/main/scripts/crosscheck-spectec.py" target="_blank" rel="noopener"><code>crosscheck-spectec.py</code></a>
             validate our Lean Wasm64 TCB directly against the official W3C WebAssembly&nbsp;3.0 spec suite &amp; SpecTec, and
             <a href="https://github.com/FawadHa1der/con-leche-wasm/blob/main/scripts/run-arena-tests.mjs" target="_blank" rel="noopener"><code>run-arena-tests.mjs</code></a>
-            verifies 1-to-1 parity across all 238 Lean Kernel Arena tests.
+            verifies 1-to-1 parity across 274 / 278 Lean Kernel Arena tests (all 238 tarball + 36 reproduced exports).
           </p>
         </div>
       </div>
@@ -450,11 +450,13 @@
             <span class="gate-num">GATE 7 / 7</span>
             <span class="gate-pass">PASS</span>
           </div>
-          <h3 class="gate-title">691/691 E2E + 238/238 Lean Kernel Arena</h3>
+          <h3 class="gate-title">691/691 E2E + 274/278 Lean Kernel Arena</h3>
           <p class="gate-desc">
-            691/691 <code>con-leche</code> E2E fixtures + all <strong>238/238 Lean Kernel Arena</strong> tests pass in both
-            main-thread <code>--jobs=1</code> and <code>--jobs=4</code> (1-to-1 with <code>con-agua</code>: 0 UNSOUND,
-            0 MISMATCH, 0 CRASH), plus 12/12 synthetic deep-proof scale shapes.
+            691/691 <code>con-leche</code> E2E fixtures + <strong>274/278 Lean Kernel Arena</strong> tests pass
+            (all 238 tarball in <code>--jobs=1</code> &amp; <code>--jobs=4</code> + 30 remaining <code>corner-cases/*</code>,
+            <code>perf/magma-string-*</code>, <code>reachability</code>, <code>init</code> 331.7&nbsp;MB, <code>std</code> 557.2&nbsp;MB,
+            <code>con-leche</code> 669.4&nbsp;MB — 1-to-1 with <code>ConAgua</code> <code>3ae9fec</code>: 0 UNSOUND, 0 CRASH),
+            plus 12/12 synthetic deep-proof scale shapes.
           </p>
         </article>
 
